@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#efe6d8">
+<title>yugure-beats — omnibus de l'après-midi（音のスケッチ 1）</title>
+<!--
+  ============================================================
+  yugure-beats — 音のスケッチ 1 — コードの読み方ガイド
+  ============================================================
+  このファイル1枚に、ぜんぶ入っています（HTML・CSS・JavaScript）。
+
+  1. style の中 ……… 見た目（CSS）
+  2. body の HTML …… 画面の部品（和音の名前、拍の点、ボタン、つまみ）
+  3. script の中 …… 音と動き。中は5つに分かれています
+       ① 曲の決まりごと …… テンポ、ハネ、和音、リズムの打ち込み表
+       ② 音の仕組み ………… Web Audio のつながり（リバーブ、コンプなど）
+       ③ 太鼓たち …………… キック・スネア・ハイハット・シェイカーの合成
+       ④ ビブラフォン ……… 鉄琴の音の合成と、和音の鳴らし方
+       ⑤ 拍の進め方と操作 … 先読み予約、再生／停止、テンポのつまみ
+
+  音をいじるなら、まず①の表だけ触るのがおすすめです。
+  検索（⌘F）で「①」「②」…と打つと、その場所へ飛べます。
+  ============================================================
+-->
+<style>
+  /* ===== 色と書体 =====
+     霧のドローンの和紙色を、少しだけ夕方寄りに温めたもの */
+  :root {
+    --paper: #efe6d8;
+    --ink: #3a3230;
+    --ink-soft: rgba(58, 50, 48, 0.55);
+    --line: rgba(58, 50, 48, 0.18);
+    --dusk: #c0764a;                      /* 夕日の色。いま鳴っている拍に使う */
+    --font: "Hiragino Sans", "ヒラギノ角ゴシック", "Noto Sans JP", sans-serif;
+    --mincho: "Hiragino Mincho ProN", "ヒラギノ明朝 ProN", "Noto Serif JP", serif;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; height: 100%;
+    color: var(--ink); font-family: var(--font);
+    -webkit-user-select: none; user-select: none;
+    /* 昼の光（上）から、夕方の色（下）へ */
+    background: linear-gradient(to bottom, #f3ede2 0%, var(--paper) 55%, #ead6c2 100%);
+  }
+  main {
+    min-height: 100%; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 28px;
+    padding: 24px; text-align: center;
+  }
+  h1 {
+    font-family: var(--mincho); font-weight: 600; font-size: 24px;
+    letter-spacing: 0.25em; margin: 0;
+  }
+  .sub {
+    font-family: "Cormorant Garamond", "Times New Roman", var(--mincho);
+    font-style: italic; font-size: 15px; letter-spacing: 0.12em; margin: -18px 0 0;
+    color: var(--ink-soft);
+  }
+  .note { font-size: 12px; color: var(--ink-soft); letter-spacing: 0.08em; margin: -14px 0 0; }
+
+  /* いまの和音（ギタリストが見る場所） */
+  .chord {
+    font-family: var(--mincho); font-size: 40px; letter-spacing: 0.06em;
+    min-height: 1.3em; transition: opacity .6s;
+  }
+  .chord small { display: block; font-family: var(--font); font-size: 12px; letter-spacing: 0.1em; color: var(--ink-soft); margin-top: 4px; }
+
+  /* 拍の点：16個＝1小節。いま鳴っているところが夕日色になる */
+  .dots { display: grid; grid-template-columns: repeat(16, 1fr); gap: 6px; width: min(360px, 88vw); }
+  .dots span {
+    height: 8px; border-radius: 4px; background: var(--line); transition: background .08s;
+  }
+  .dots span:nth-child(4n+1) { background: rgba(58, 50, 48, 0.32); }
+  .dots span.now { background: var(--dusk); }
+
+  /* 再生／停止ボタン */
+  #play {
+    font-family: var(--mincho); font-size: 17px; letter-spacing: 0.3em;
+    color: var(--paper); background: var(--ink); border: 0; border-radius: 999px;
+    padding: 15px 44px; min-width: 180px; cursor: pointer; touch-action: manipulation;
+  }
+  #play.on { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+
+  /* テンポのつまみ */
+  .knob { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--ink-soft); letter-spacing: 0.08em; }
+  .knob input { width: min(220px, 50vw); accent-color: #3a3230; }
+  .knob output { min-width: 3.6em; text-align: left; font-variant-numeric: tabular-nums; color: var(--ink); }
+</style>
+</head>
+<body>
+<main>
+  <h1>yugure-beats</h1>
+  <p class="sub">omnibus de l'après-midi</p>
+  <p class="note">音のスケッチ 1 ── キー D ／ Dmaj9 と Gmaj9 を2小節ずつ</p>
+
+  <!-- いまの和音。再生すると、和音が変わるたびに書きかわる -->
+  <div class="chord" id="chord">&nbsp;<small>&nbsp;</small></div>
+
+  <!-- 拍の点。JavaScript があとから16個並べる -->
+  <div class="dots" id="dots"></div>
+
+  <button id="play">再生</button>
+
+  <label class="knob">テンポ
+    <input type="range" id="tempo" min="80" max="104" value="90">
+    <output id="tempoout">90 BPM</output>
+  </label>
+</main>
+
+<script>
+(() => {
+  // =========================================================
+  // ① 曲の決まりごと
+  // =========================================================
+  let tempo = 90;            // BPM（1分間に4分音符がいくつ）
+  const SWING = 0.58;        // ハネ具合。0.5 でまっすぐ、0.66 で三連符のハネ。裏の16分を少し遅らせる
+  const SNARE_LATE = 0.012;  // スネアを何秒うしろにずらすか（もたれた感じ＝秒針がすこしゆっくり）
+  const HUMAN = 0.005;       // タイミングのゆらぎ（秒）。人が叩いているように、毎回ほんの少しずれる
+
+  // 音の高さ：MIDIの番号（60＝真ん中のド）→ 周波数（Hz）
+  const hz = n => 440 * Math.pow(2, (n - 69) / 12);
+
+  // 和音の表。2小節ずつ、上から順にくり返す。
+  // notes はビブラフォンが鳴らす音。ギターの真ん中の音域を空けるため、高め（およそ 490〜880Hz）に置いた
+  // root は根音。キックの高さをこれに合わせる
+  const CHORDS = [
+    { name: "Dmaj9", read: "Dメジャーナイン", root: 38, notes: [73, 76, 78, 81] },   // C#5 E5 F#5 A5
+    { name: "Gmaj9", read: "Gメジャーナイン", root: 43, notes: [71, 74, 78, 81] },   // B4 D5 F#5 A5
+  ];
+  const BARS_PER_CHORD = 2;
+
+  // リズムの打ち込み表。2小節＝32マス（1マス＝16分音符）。数字はその音の強さ（0〜1）
+  //   マス番号：0 4 8 12 が1小節目の1・2・3・4拍目、16 20 24 28 が2小節目
+  const KICK  = { 0: 1, 7: 0.55, 10: 0.85,   16: 1, 22: 0.6, 26: 0.8, 27: 0.4 };
+  const SNARE = { 4: 0.9, 12: 0.9, 15: 0.22, 20: 0.9, 25: 0.18, 28: 0.95, 30: 0.25 };
+  const OPEN_HAT = { 30: 0.5 };   // ここだけハイハットを開く（「チー」）
+  // ハイハット：8分で刻む。表拍は少し強め。裏の16分には、ときどき小さな音を足す（毎回少し変わる）
+  // シェイカー：16分ずっと。ハネた裏を少し強くして、揺れを出す
+
+  // =========================================================
+  // ② 音の仕組み（Web Audio）
+  //
+  //    太鼓たち ─→ drums ─┬─────────────→ master → 明るさを少し抑える → comp → limiter → スピーカー
+  //    ビブラフォン → vibe ─┼─────────────┘
+  //                         └→ reverb（部屋の響き）┘
+  // =========================================================
+  let ctx, master, reverb, drums, vibeIn, noiseBuf;
+
+  // リバーブの「響きのかたち」：ザーッという雑音が seconds 秒かけて消える形
+  function makeImpulse(seconds) {
+    const rate = ctx.sampleRate, len = Math.floor(rate * seconds);
+    const buf = ctx.createBuffer(2, len, rate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = buf.getChannelData(ch);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2);
+    }
+    return buf;
+  }
+
+  function setupAudio() {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {}  // iPhoneのマナーモードでも鳴るように
+
+    master = ctx.createGain(); master.gain.value = 0;
+    const soft = ctx.createBiquadFilter();          // 高い音を少し丸める（古いレコードのような、やわらかさ）
+    soft.type = "lowpass"; soft.frequency.value = 10000; soft.Q.value = 0.5;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -16; comp.ratio.value = 3; comp.attack.value = 0.01; comp.release.value = 0.25;
+    const limiter = ctx.createDynamicsCompressor();  // 音が割れないように、上限で止める
+    limiter.threshold.value = -3; limiter.knee.value = 0; limiter.ratio.value = 20;
+    limiter.attack.value = 0.002; limiter.release.value = 0.15;
+    master.connect(soft).connect(comp).connect(limiter).connect(ctx.destination);
+
+    reverb = ctx.createConvolver(); reverb.buffer = makeImpulse(2.6);
+    const wet = ctx.createGain(); wet.gain.value = 0.5;
+    reverb.connect(wet).connect(master);
+
+    drums = ctx.createGain(); drums.gain.value = 0.9;
+    drums.connect(master);
+
+    // 雑音の素（スネア・ハイハット・シェイカーで使い回す）
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+
+    setupVibe();
+  }
+
+  // 雑音を1回鳴らすための部品
+  function noise(t, dur) {
+    const s = ctx.createBufferSource(); s.buffer = noiseBuf;
+    s.start(t, Math.random() * 0.5); s.stop(t + dur);
+    return s;
+  }
+  // つまみを、なめらかに目標の値へ
+  function glide(param, v, tau) { param.cancelScheduledValues(ctx.currentTime); param.setTargetAtTime(v, ctx.currentTime, tau); }
+
+  // =========================================================
+  // ③ 太鼓たち（ぜんぶその場で合成。音源ファイルなし）
+  // =========================================================
+
+  // キック：低いサイン波の高さを、すとんと落とす。最後の高さは、いまの和音の根音に合わせる
+  function hitKick(t, vel, rootMidi) {
+    let f = hz(rootMidi); while (f > 80) f /= 2; while (f < 42) f *= 2;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(f * 3.2, t);
+    o.frequency.exponentialRampToValueAtTime(f, t + 0.07);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.95 * vel, t + 0.004);
+    g.gain.setTargetAtTime(0.0001, t + 0.06, 0.11);   // 短めに消える（ベースやギターの低音とぶつからないように）
+    o.connect(g).connect(drums); o.start(t); o.stop(t + 0.9);
+    // 頭の「トッ」：ごく短い雑音（小さなスピーカーでもキックが聞こえるように）
+    const n = noise(t, 0.02), nf = ctx.createBiquadFilter(), ng = ctx.createGain();
+    nf.type = "lowpass"; nf.frequency.value = 2500;
+    ng.gain.setValueAtTime(0.18 * vel, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.015);
+    n.connect(nf).connect(ng).connect(drums);
+  }
+
+  // スネア：「タッ」という胴の音（三角波）と、「シャッ」という響き線の音（雑音）を重ねる。
+  // 少しリバーブに送って、部屋で鳴っている感じにする
+  function hitSnare(t, vel) {
+    const out = ctx.createGain(); out.gain.value = 1;
+    const send = ctx.createGain(); send.gain.value = 0.35;
+    out.connect(drums); out.connect(send).connect(reverb);
+
+    const o = ctx.createOscillator(), og = ctx.createGain();
+    o.type = "triangle";
+    o.frequency.setValueAtTime(220, t); o.frequency.exponentialRampToValueAtTime(175, t + 0.05);
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(0.4 * vel, t + 0.002);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    o.connect(og).connect(out); o.start(t); o.stop(t + 0.12);
+
+    const n = noise(t, 0.3), bp = ctx.createBiquadFilter(), hp = ctx.createBiquadFilter(), ng = ctx.createGain();
+    bp.type = "bandpass"; bp.frequency.value = 2400; bp.Q.value = 0.7;
+    hp.type = "highpass"; hp.frequency.value = 700;
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.exponentialRampToValueAtTime(0.5 * vel, t + 0.003);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.07 + 0.13 * vel);   // 強く叩くほど長く鳴る
+    n.connect(bp).connect(hp).connect(ng).connect(out);
+  }
+
+  // ハイハット：高い音だけ残した雑音を、ごく短く。open にすると長く「チー」と伸びる
+  function hitHat(t, vel, open) {
+    const n = noise(t, open ? 0.4 : 0.06), hp = ctx.createBiquadFilter(), pk = ctx.createBiquadFilter(), g = ctx.createGain();
+    hp.type = "highpass"; hp.frequency.value = 7000;
+    pk.type = "peaking"; pk.frequency.value = 10500; pk.gain.value = 6;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.16 * vel, t + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + (open ? 0.32 : 0.035));
+    n.connect(hp).connect(pk).connect(g).connect(drums);
+  }
+
+  // シェイカー：雑音を、ふわっと立ち上げて、さっと消す（ハイハットより立ち上がりが遅い）
+  function hitShaker(t, vel) {
+    const n = noise(t, 0.12), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+    bp.type = "bandpass"; bp.frequency.value = 6000; bp.Q.value = 1.2;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.12 * vel, t + 0.018);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    n.connect(bp).connect(g).connect(drums);
+  }
+
+  // =========================================================
+  // ④ ビブラフォン
+  //    本物のビブラフォンの鍵盤は、基音のほかに「4倍」の倍音がよく鳴る。
+  //    それをサイン波で重ね、モーター（トレモロ）のように音量をゆっくり揺らす
+  // =========================================================
+  let vibeTrem;
+  function setupVibe() {
+    vibeIn = ctx.createGain(); vibeIn.gain.value = 0.32;
+    // 低い成分を削って、ギターの真ん中の音域を空ける
+    const hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 320; hp.Q.value = 0.6;
+    const lp = ctx.createBiquadFilter(); lp.type = "lowpass";  lp.frequency.value = 4200;
+    // モーター：1秒に約4.6回、音量が揺れる
+    vibeTrem = ctx.createGain(); vibeTrem.gain.value = 0.8;
+    const lfo = ctx.createOscillator(), depth = ctx.createGain();
+    lfo.frequency.value = 4.6; depth.gain.value = 0.2;
+    lfo.connect(depth).connect(vibeTrem.gain); lfo.start();
+    vibeIn.connect(hp).connect(lp).connect(vibeTrem);
+    const send = ctx.createGain(); send.gain.value = 0.55;
+    vibeTrem.connect(master); vibeTrem.connect(send).connect(reverb);
+  }
+
+  // 鍵盤を1本たたく
+  function vibeNote(t, midi, vel) {
+    const f = hz(midi);
+    // 基音：ゆっくり消える
+    const o1 = ctx.createOscillator(), g1 = ctx.createGain();
+    o1.type = "sine"; o1.frequency.value = f;
+    g1.gain.setValueAtTime(0.0001, t);
+    g1.gain.exponentialRampToValueAtTime(0.5 * vel, t + 0.004);
+    g1.gain.setTargetAtTime(0.0001, t + 0.01, 1.5);
+    // 4倍の倍音：すぐ消える（たたいた瞬間の「コン」という金属らしさ）
+    const o2 = ctx.createOscillator(), g2 = ctx.createGain();
+    o2.type = "sine"; o2.frequency.value = f * 4;
+    g2.gain.setValueAtTime(0.0001, t);
+    g2.gain.exponentialRampToValueAtTime(0.14 * vel, t + 0.002);
+    g2.gain.setTargetAtTime(0.0001, t + 0.004, 0.18);
+    o1.connect(g1).connect(vibeIn); o2.connect(g2).connect(vibeIn);
+    o1.start(t); o2.start(t); o1.stop(t + 7); o2.stop(t + 2);
+  }
+
+  // 和音をたたく：下の音から上へ、ほんの少しずつずらして（手でたたく感じ）
+  function vibeChord(t, notes, vel) {
+    notes.forEach((m, i) => vibeNote(t + i * 0.022 + Math.random() * 0.008, m, vel * (0.85 + Math.random() * 0.15)));
+  }
+
+  // =========================================================
+  // ⑤ 拍の進め方と操作
+  //    25ミリ秒ごとに起きて、「これから0.12秒のあいだに鳴る音」を正確な時刻つきで予約する。
+  //    （JavaScript のタイマーは少しずれるが、Web Audio の予約は正確なので、リズムがよれない）
+  // =========================================================
+  let playing = false, step = 0, nextTime = 0, timer = null;
+  const STEPS = 16 * BARS_PER_CHORD * CHORDS.length;   // ひとまわり＝何マスか（いまは 16×2×2＝64）
+
+  function scheduleStep(s, t) {
+    const in2bars = s % 32;                       // リズムは2小節でひとまわり
+    const chord = CHORDS[Math.floor(s / (16 * BARS_PER_CHORD)) % CHORDS.length];
+    const swingLate = (s % 2 === 1) ? (SWING - 0.5) * 2 * (60 / tempo / 4) : 0;   // 裏の16分を遅らせる＝ハネ
+    const tt = t + swingLate;
+    const jit = () => (Math.random() * 2 - 1) * HUMAN;
+    const v = () => 0.88 + Math.random() * 0.12;
+
+    if (KICK[in2bars])  hitKick(tt + jit(), KICK[in2bars] * v(), chord.root);
+    if (SNARE[in2bars]) hitSnare(tt + SNARE_LATE + jit(), SNARE[in2bars] * v());
+    if (OPEN_HAT[in2bars]) hitHat(tt + jit(), OPEN_HAT[in2bars], true);
+    else if (s % 2 === 0) hitHat(tt + jit(), (s % 4 === 0 ? 0.75 : 0.5) * v(), false);
+    else if (Math.random() < 0.3) hitHat(tt + jit(), 0.22 * v(), false);   // ときどき足す小さな刻み
+    hitShaker(tt + jit(), (s % 2 === 1 ? 0.75 : 0.4) * v());
+
+    // ビブラフォン：和音が変わるところで1回。2小節目の3拍目の裏で、そっともう1回（上の3音だけ）
+    const inChord = s % (16 * BARS_PER_CHORD);
+    if (inChord === 0) vibeChord(t, chord.notes, 0.9);
+    if (inChord === 16 + 10) vibeChord(tt, chord.notes.slice(1), 0.45);
+
+    // 画面：その時刻になったら、点と和音の名前を更新する
+    const wait = Math.max(0, (t - ctx.currentTime) * 1000);
+    setTimeout(() => {
+      if (!playing) return;
+      showStep(s % 16);
+      if (inChord === 0) showChord(chord);
+    }, wait);
+  }
+
+  function tick() {
+    while (nextTime < ctx.currentTime + 0.12) {
+      scheduleStep(step, nextTime);
+      nextTime += 60 / tempo / 4;      // 1マス＝16分音符の長さ。テンポを変えると、次のマスからすぐ効く
+      step = (step + 1) % STEPS;
+    }
+  }
+
+  function start() {
+    if (!ctx) setupAudio();
+    ctx.resume();
+    master.gain.cancelScheduledValues(ctx.currentTime);
+    master.gain.setTargetAtTime(0.8, ctx.currentTime, 0.05);
+    playing = true; step = 0; nextTime = ctx.currentTime + 0.1;
+    timer = setInterval(tick, 25); tick();
+    playBtn.textContent = "停止"; playBtn.classList.add("on");
+  }
+  function stop() {
+    playing = false; clearInterval(timer); timer = null;
+    glide(master.gain, 0, 0.4);         // ぷつっと切らず、0.4秒ほどで消える（響きが少し残る）
+    playBtn.textContent = "再生"; playBtn.classList.remove("on");
+    showStep(-1);
+  }
+
+  // 画面の部品
+  const playBtn = document.getElementById("play");
+  const tempoIn = document.getElementById("tempo"), tempoOut = document.getElementById("tempoout");
+  const chordEl = document.getElementById("chord"), dotsEl = document.getElementById("dots");
+  const dots = [];
+  for (let i = 0; i < 16; i++) { const d = document.createElement("span"); dotsEl.appendChild(d); dots.push(d); }
+  function showStep(i) { dots.forEach((d, k) => d.classList.toggle("now", k === i)); }
+  function showChord(c) { chordEl.innerHTML = c.name + "<small>" + c.read + "</small>"; }
+  showChord(CHORDS[0]);
+
+  playBtn.addEventListener("click", () => playing ? stop() : start());
+  tempoIn.addEventListener("input", () => { tempo = +tempoIn.value; tempoOut.textContent = tempo + " BPM"; });
+  // スペースキーでも再生／停止
+  document.addEventListener("keydown", e => { if (e.code === "Space") { e.preventDefault(); playing ? stop() : start(); } });
+})();
+</script>
+</body>
+</html>
