@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#efe6d8">
+<title>yugure-beats — omnibus de l'après-midi（音のスケッチ 2）</title>
+<!--
+  ============================================================
+  yugure-beats — 音のスケッチ 2 — コードの読み方ガイド
+  ============================================================
+  このファイル1枚に、ぜんぶ入っています（HTML・CSS・JavaScript）。
+
+  1. style の中 ……… 見た目（CSS）
+  2. body の HTML …… 画面の部品（和音の名前、拍の点、選ぶボタン、つまみ）
+  3. script の中 …… 音と動き。中は7つに分かれています
+       ① 和音と進行 ………… 和音の表と、3つの進行（昼下がり・車窓・夕暮れ）
+       ② リズムの打ち込み …… 3つのパターン、フィル、お客さんの打楽器、ゆらぎの決まり
+       ③ 音の仕組み ………… Web Audio のつながり（リバーブ、コンプなど）
+       ④ 太鼓・打楽器たち … キック、スネア、コンガ、ボンゴ、カバサ…の合成
+       ⑤ 上物とベース ……… ビブラフォン・ベル・スチールドラム、ベース
+       ⑥ 拍の進め方と操作 … 先読み予約、切りかえ、再生／停止
+       ⑦ 時刻 ……………………… 昼下がり → 夕暮れの移ろい（音と画面の色）
+
+  音をいじるなら、まず①と②の表だけ触るのがおすすめです。
+  検索（⌘F）で「①」「②」…と打つと、その場所へ飛べます。
+  ============================================================
+-->
+<style>
+  /* ===== 色と書体 =====
+     霧のドローンの和紙色を、少しだけ夕方寄りに温めたもの */
+  :root {
+    --paper: #efe6d8;
+    --ink: #3a3230;
+    --ink-soft: rgba(58, 50, 48, 0.55);
+    --line: rgba(58, 50, 48, 0.18);
+    --dusk: #c0764a;                      /* 夕日の色。いま鳴っている拍に使う */
+    --font: "Hiragino Sans", "ヒラギノ角ゴシック", "Noto Sans JP", sans-serif;
+    --mincho: "Hiragino Mincho ProN", "ヒラギノ明朝 ProN", "Noto Serif JP", serif;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; min-height: 100%;
+    color: var(--ink); font-family: var(--font);
+    -webkit-user-select: none; user-select: none;
+  }
+  /* 背景：昼の光（上）から、夕方の色（下）へ。色は「時刻」に合わせて JavaScript が書きかえる（⑦） */
+  body { background: linear-gradient(to bottom, var(--sky1, #f3ede2) 0%, var(--sky2, #efe6d8) 55%, var(--sky3, #ead6c2) 100%) fixed; }
+  /* 画面ぜんたい。スマホでもスクロールせずに一画面に収まるよう、すき間は小さめ */
+  main {
+    min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px;
+    padding: calc(14px + env(safe-area-inset-top)) 16px calc(14px + env(safe-area-inset-bottom)); text-align: center;
+  }
+  /* 見出し：題名と副題を2行に（霧のドローンとそろえる） */
+  header { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  h1 { font-family: var(--mincho); font-weight: 600; font-size: 22px; letter-spacing: 0.25em; margin: 0; }
+  .sub {
+    font-family: "Cormorant Garamond", "Times New Roman", var(--mincho);
+    font-style: italic; font-size: 14px; letter-spacing: 0.1em; margin: 0; color: var(--ink-soft);
+  }
+
+  /* いまの和音（ギタリストが見る場所） */
+  .chord { font-family: var(--mincho); font-size: 38px; letter-spacing: 0.06em; line-height: 1.15; min-height: 1.15em; }
+  .chord small { display: block; font-family: var(--font); font-size: 12px; letter-spacing: 0.1em; color: var(--ink-soft); margin-top: 2px; }
+  /* 進行の一覧。いま鳴っている和音だけ濃くなる */
+  .prog { font-size: 13px; color: var(--ink-soft); letter-spacing: 0.04em; margin: -6px 0 0; line-height: 1.6; max-width: 34em; }
+  .prog b { font-weight: normal; transition: color .3s; }
+  .prog b.now { color: var(--ink); }
+  .prog i { font-style: normal; font-size: 11px; opacity: .7; }
+  .upper { font-size: 12px; color: var(--ink-soft); letter-spacing: 0.08em; margin: -8px 0 0; }  /* キーと上物 */
+
+  /* 拍の点：16個＝1小節。いま鳴っているところが夕日色になる */
+  .dots { display: grid; grid-template-columns: repeat(16, 1fr); gap: 6px; width: min(340px, 88vw); }
+  .dots span { height: 7px; border-radius: 4px; background: var(--line); transition: background .08s; }
+  .dots span:nth-child(4n+1) { background: rgba(58, 50, 48, 0.32); }
+  .dots span.now { background: var(--dusk); }
+
+  /* 再生／停止ボタン */
+  #play {
+    font-family: var(--mincho); font-size: 17px; letter-spacing: 0.3em;
+    color: var(--paper); background: var(--ink); border: 0; border-radius: 999px;
+    padding: 12px 44px; min-height: 46px; min-width: 170px; cursor: pointer; touch-action: manipulation;
+  }
+  #play.on { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+
+  /* ===== 操作の欄 =====
+     左に名前、右に操作。押しまちがえないよう、どのボタンも高さ40px以上、段と段のあいだは8px以上あける */
+  .ctrl {
+    display: grid; grid-template-columns: auto 1fr; gap: 9px 10px; align-items: center;
+    width: min(400px, 100%); font-size: 13px; color: var(--ink-soft); letter-spacing: 0.06em;
+  }
+  .ctrl .lbl { text-align: right; white-space: nowrap; }
+  .ctrl .val { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .ctrl .lbl2 { margin-left: auto; white-space: nowrap; }      /* 同じ段の2つめの名前（ベース） */
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+  .seg button {
+    font: inherit; color: var(--ink-soft); background: transparent; letter-spacing: 0.02em;
+    border: 0; padding: 9px 13px; min-height: 40px; cursor: pointer; touch-action: manipulation; white-space: nowrap;
+  }
+  .seg button.on { color: var(--paper); background: var(--ink); }
+  /* 再生中に選んだものは、次の小節の頭まで「待ち」（細い枠だけ） */
+  .seg button.wait { color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); border-radius: 999px; }
+  /* キーの選択欄と「移ろう」ボタン（霧のドローンと同じ、丸い形） */
+  .ctrl select, .btn {
+    font: inherit; color: var(--ink); background: transparent; min-height: 40px;
+    border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px;
+    -webkit-appearance: none; appearance: none; cursor: pointer; touch-action: manipulation; white-space: nowrap;
+  }
+  .ctrl select { min-width: 4.6em; text-align: center; }
+  .ctrl select.wait { box-shadow: inset 0 0 0 1px var(--ink); }
+  .btn.on { color: var(--paper); background: var(--ink); border-color: var(--ink); }
+  /* つまみ：指で触りやすいよう、触れる範囲を高めに */
+  .ctrl input[type=range] { flex: 1; min-width: 90px; height: 40px; margin: 0; accent-color: #3a3230; }
+  .ctrl output { min-width: 4.2em; text-align: left; font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
+
+  /* スマホ：文字とすき間を、もう少し小さく */
+  @media (max-width: 480px) {
+    main { gap: 8px; }
+    .ctrl input[type=range] { height: 34px; }
+    h1 { font-size: 20px; }
+    .sub { font-size: 13px; }
+    .chord { font-size: 30px; }
+    .prog { font-size: 12px; line-height: 1.5; }
+    .prog i { font-size: 10px; }
+    #play { padding: 10px 40px; min-height: 44px; }
+    .ctrl { font-size: 12px; gap: 8px 8px; }
+    .seg button { padding: 9px 10px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>yugure-beats</h1>
+    <p class="sub">omnibus de l'après-midi</p>
+  </header>
+
+  <!-- いまの和音。再生すると、和音が変わるたびに書きかわる -->
+  <div class="chord" id="chord">&nbsp;<small>&nbsp;</small></div>
+  <!-- 進行の一覧（かっこの数字は小節数）。JavaScript が書き入れる -->
+  <p class="prog" id="prog"></p>
+  <!-- いまのキーと上物（上物はリズムを選ぶと、ついてくる） -->
+  <p class="upper" id="upper"></p>
+
+  <!-- 拍の点。JavaScript があとから16個並べる -->
+  <div class="dots" id="dots"></div>
+
+  <button id="play">再生</button>
+
+  <!-- 操作の欄。ボタンの中身は JavaScript が①②の表から並べる -->
+  <div class="ctrl">
+    <span class="lbl">キー</span>
+    <div class="val">
+      <select id="pickKey" aria-label="キー"></select>
+      <span class="lbl2">ベース</span><div class="seg" id="pickBass"></div>
+    </div>
+
+    <span class="lbl">進行</span>
+    <div class="val"><div class="seg" id="pickProg"></div></div>
+
+    <span class="lbl">リズム</span>
+    <div class="val"><div class="seg" id="pickRhythm"></div></div>
+
+    <label class="lbl" for="tempo">テンポ</label>
+    <div class="val">
+      <input type="range" id="tempo" min="80" max="104" value="90">
+      <output id="tempoout">90 BPM</output>
+    </div>
+
+    <!-- ゆらぎ：0 で打ち込み表どおり。上げるほど、抜けたり、足されたり、合いの手やお客さんの打楽器が入る -->
+    <label class="lbl" for="yuragi">ゆらぎ</label>
+    <div class="val">
+      <input type="range" id="yuragi" min="0" max="100" value="30">
+      <output id="yuragiout">30</output>
+    </div>
+
+    <!-- 時刻：左が昼下がり、右が夕暮れ。「移ろう」を押すと、30分ほどかけて夕暮れへ動いていく（⑦） -->
+    <label class="lbl" for="dusk">時刻</label>
+    <div class="val">
+      <input type="range" id="dusk" min="0" max="1000" value="0">
+      <output id="duskout">昼下がり</output>
+      <button class="btn" id="drift">移ろう</button>
+    </div>
+  </div>
+</main>
+
+<script>
+(() => {
+  // =========================================================
+  // ① 和音と進行、キー
+  //    3つの進行は、同じキーの中で作ってある（「夕暮れ」だけ平行調のマイナーから始まる）。
+  //    ギタリストはキーを変えずに、進行だけ切りかえられる。キーを変えると、ぜんぶまとめてずれる
+  // =========================================================
+  // 音の高さ：MIDIの番号（60＝真ん中のド）→ 周波数（Hz）
+  const hz = n => 440 * Math.pow(2, (n - 69) / 12);
+
+  // 和音の表。キー D のときの音で書いてある（ほかのキーでは、まとめてずらす）
+  //   q    ：和音の種類（根音の名前のうしろにつく文字）。read はその読み方
+  //   notes：ビブラフォンが鳴らす音。ギターの真ん中の音域を空けるため、高め（キー D でおよそ 470〜880Hz）に置いた
+  //   root ：根音。キックとベースの高さをこれに合わせる
+  const CH = {
+    Dmaj9:     { q: "maj9",       read: "メジャーナイン",                 root: 38, notes: [73, 76, 78, 81] },  // C# E F# A
+    Gmaj9:     { q: "maj9",       read: "メジャーナイン",                 root: 43, notes: [71, 74, 78, 81] },  // B D F# A
+    Fsm11:     { q: "m11",        read: "マイナーイレブン",               root: 42, notes: [71, 73, 76, 81] },  // B C# E A
+    Gmaj9s11:  { q: "maj9(#11)",  read: "メジャーナイン・シャープイレブン", root: 43, notes: [71, 73, 78, 81] },  // B C# F# A
+    Gm6:       { q: "m6",         read: "マイナーシックス（9度入り）",     root: 43, notes: [70, 74, 76, 81] },  // B♭ D E A
+    Bm9:       { q: "m9",         read: "マイナーナイン",                 root: 35, notes: [73, 74, 78, 81] },  // C# D F# A
+    Em9:       { q: "m9",         read: "マイナーナイン",                 root: 40, notes: [71, 74, 78, 79] },  // B D F# G
+    Gmaj7s11:  { q: "maj7(#11)",  read: "メジャーセブン・シャープイレブン", root: 43, notes: [71, 73, 74, 78] },  // B C# D F#
+    Fs7sus4:   { q: "7sus4",      read: "セブン・サスフォー",             root: 42, notes: [71, 73, 76, 80] },  // B C# E G#
+    Fs7b13:    { q: "7(♭13)",     read: "セブン・フラットサーティーン",   root: 42, notes: [70, 74, 76, 78] },  // A# D E F#
+  };
+
+  // キーの表。shift は「キー D から何半音ずらすか」。
+  // 上物の音域が動きすぎないよう、上へは最大6半音、下へは最大5半音（近いほう）にしてある
+  // flat：和音名を♭で書くキー
+  const KEYS = {
+    "C":  { shift: -2 }, "D♭": { shift: -1, flat: true }, "D": { shift: 0 }, "E♭": { shift: 1, flat: true },
+    "E":  { shift: 2 },  "F":  { shift: 3, flat: true },  "F#": { shift: 4 }, "G":  { shift: 5 },
+    "A♭": { shift: 6, flat: true }, "A": { shift: -5 }, "B♭": { shift: -4, flat: true }, "B": { shift: -3 },
+  };
+  const SHARP_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+  const FLAT_NAMES  = ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B"];
+  // MIDIの番号 → 音の名前（そのキーの書き方で）
+  const noteName = (midi, key) => (KEYS[key].flat ? FLAT_NAMES : SHARP_NAMES)[((midi % 12) + 12) % 12];
+  // 和音の名前と読み方を、キーに合わせて
+  const chordName = (c, key) => noteName(c.root + KEYS[key].shift, key) + c.q;
+  const chordRead = (c, key) => noteName(c.root + KEYS[key].shift, key) + c.read;
+  // キーに合わせて、和音の音をずらしたもの（同じものを何度も作らないよう、しまっておく）
+  const shiftedCache = new Map();
+  function shifted(c, key) {
+    const k = key + "|" + c.q + c.root;
+    if (!shiftedCache.has(k)) {
+      const s = KEYS[key].shift;
+      shiftedCache.set(k, { root: c.root + s, notes: c.notes.map(n => n + s) });
+    }
+    return shiftedCache.get(k);
+  }
+
+  // 進行の表。[和音, 何小節鳴らすか] を上から順にくり返す
+  const PROGS = {
+    hiru:   { name: "昼下がり", chords: [[CH.Dmaj9, 2], [CH.Gmaj9, 2]] },
+    shaso:  { name: "車窓",     chords: [[CH.Dmaj9, 2], [CH.Fsm11, 2], [CH.Gmaj9s11, 2], [CH.Gm6, 2]] },
+    yugure: { name: "夕暮れ",   chords: [[CH.Bm9, 2], [CH.Em9, 2], [CH.Gmaj7s11, 2], [CH.Fs7sus4, 1], [CH.Fs7b13, 1]] },
+  };
+  // 各和音が「何小節目から始まるか」を前もって計算しておく
+  Object.values(PROGS).forEach(p => {
+    let bar = 0;
+    p.list = p.chords.map(([chord, bars]) => { const e = { chord, bars, start: bar }; bar += bars; return e; });
+    p.totalBars = bar;
+  });
+
+  // =========================================================
+  // ② リズムの打ち込み
+  //    1行＝2小節（32マス、1マス＝16分音符）。「|」は小節の区切り（読みやすくするためだけの印）
+  //    文字が強さを表す：
+  //       X＝いちばん強い  x＝強い  o＝ふつう  :＝弱い  -＝ごく弱い（ゴーストノート）
+  //       ?＝ときどき鳴る（ゆらぎの値に連動。0 なら鳴らない。ごく弱く）  .＝休み
+  //    swing  はハネ具合。0.5 でまっすぐ、0.66 で三連符のハネ。裏の16分を少し遅らせる
+  //    upper  はそのリズムで鳴る上物（vibe＝ビブラフォン、bell＝ベル、steel＝スチールドラム。⑤）
+  //    fixed  はゆらぎを上げても抜けない音（ギタリストの拍の目印）。"all" はその段ぜんぶ、数字はマス番号
+  //    fill   は4小節ごとの終わりに、ときどき入る合いの手（1小節＝16マス。最後の1拍に書く）
+  // =========================================================
+  const RHYTHMS = {
+    breaks: { name: "ブレイクビーツ", swing: 0.58, upper: "vibe",
+      fixed: { kick: "all", snare: [4, 12, 20, 28] },
+      fill: {
+        snare:   ".............-:o",
+        openhat: "..........o.....",
+      },
+      tracks: {
+      kick:    "X......o..x.....|X.....o...x:....",
+      snare:   "....X.......X..-|....X....-..X.-.",
+      hat:     "x?o?x?o?x?o?x?o?|x?o?x?o?x?o?x?.?",
+      openhat: "................|..............o.",
+      shaker:  ":x:x:x:x:x:x:x:x|:x:x:x:x:x:x:x:x",
+    }},
+    bossa: { name: "ボサノバ", swing: 0.52, upper: "bell",
+      fixed: { kick: "all", rim: "all" },          // ボサノバでは、リムの刻みが拍の目印
+      fill: {
+        rim:      "............-.-:",
+        triangle: "..............x.",
+      },
+      tracks: {
+      kick:     "x.....o.x.....o.|x.....o.x.....o.",
+      rim:      "x..x..x...x..x..|..x..x...x..x...",
+      cabasa:   "x:o:x:o:x:o:x:o:|x:o:x:o:x:o:x:o:",
+      triangle: "........?.......|......x.........",
+    }},
+    perc: { name: "パーカッション", swing: 0.58, upper: "steel",
+      fixed: { kick: "all", congaHi: [4, 20] },    // スネアがないので、2拍目のコンガ「パン」を目印に
+      fill: {
+        bongo:   "............:o..",
+        congaHi: "..............o.",
+        congaLo: "...............x",
+      },
+      tracks: {
+      kick:      "X.........o.....|X.........o.....",
+      congaLo:   "x.......:.....o.|x.......:..o....",
+      congaHi:   "....X.....o.x.x.|....X..o..o.x.x:",
+      bongo:     "..o.-o..-.o.-.x.|..o.-o..-.o.-x.x",
+      woodblock: "......x.......o.|...o......x.....",
+      shaker:    ":x:x:x:x:x:x:x:x|:x:x:x:x:x:x:x:x",
+      triangle:  "................|........?.......",
+    }},
+  };
+  // お客さんの打楽器：ゆらぎを上げると、8小節ごとに、そのリズムにない打楽器が1つ、そっと加わる。
+  // 数小節かけて大きくなり、また小さくなって、次の8小節で別のお客さんと入れ替わる（または誰も来ない）
+  const GUESTS = {
+    woodblock: { name: "ウッドブロック", tracks: { woodblock: "......x.......o.|...o......x....." } },
+    conga:     { name: "コンガ",         tracks: { congaLo: "x.............o.|x..........o....",
+                                                   congaHi: "......o...o.....|....o.....o.x..." } },
+    bongo:     { name: "ボンゴ",         tracks: { bongo: "..o...o...o.-.o.|..o...o...o.-o.." } },
+    triangle:  { name: "トライアングル", tracks: { triangle: "........x.......|........o......." } },
+    cabasa:    { name: "カバサ",         tracks: { cabasa: "..o...o...o...o.|..o...o...o...o." } },
+  };
+  // 8小節の中での、お客さんの音量の移り変わり（ゆっくり入って、ゆっくり抜ける）
+  const GUEST_SWELL = [0.25, 0.4, 0.55, 0.65, 0.65, 0.6, 0.45, 0.3];
+
+  // 空いたマスに、ときどきゴーストノート（ごく小さい音）を足してよい段と、その起きやすさ
+  const GHOSTABLE = { hat: 0.14, shaker: 0.1, cabasa: 0.1, congaLo: 0.06, congaHi: 0.08, bongo: 0.1, snare: 0.05 };
+
+  const LEVEL = { "X": 1, "x": 0.8, "o": 0.55, ":": 0.4, "-": 0.22 };
+  // 文字の表を、文字の並びにしておく（「|」や空白を取りのぞく）
+  const toCells = s => s.replace(/[|\s]/g, "").split("");
+  Object.values(RHYTHMS).forEach(r => {
+    r.steps = {}; r.fillSteps = {};
+    Object.entries(r.tracks).forEach(([k, s]) => { r.steps[k] = toCells(s); });
+    Object.entries(r.fill).forEach(([k, s]) => { r.fillSteps[k] = toCells(s); });
+  });
+  Object.values(GUESTS).forEach(g => {
+    g.steps = {};
+    Object.entries(g.tracks).forEach(([k, s]) => { g.steps[k] = toCells(s); });
+  });
+  function levelOf(ch) {
+    if (ch === "?") return Math.random() < yuragi ? 0.22 : 0;
+    return LEVEL[ch] || 0;
+  }
+  // その音が「固定」（抜けない目印）かどうか
+  function isFixed(rh, track, rStep) {
+    const f = rh.fixed[track];
+    return f === "all" || (Array.isArray(f) && f.includes(rStep));
+  }
+
+  let yuragi = 0.3;          // ゆらぎ（0〜1）。画面のつまみで変わる。0 で打ち込み表どおり
+
+  let tempo = 90;            // BPM（1分間に4分音符がいくつ）
+  const SNARE_LATE = 0.012;  // スネアを何秒うしろにずらすか（もたれた感じ＝秒針がすこしゆっくり）
+  const HUMAN = 0.005;       // タイミングのゆらぎ（秒）。人が叩いているように、毎回ほんの少しずれる
+  const BASS_LEVEL = 0.25;   // 「うっすら」のときのベースの音量（0.3 では少し大きかったので下げた）
+
+  // =========================================================
+  // ③ 音の仕組み（Web Audio）
+  //
+  //    太鼓・打楽器 → drums ─────┬──────────→ master → 明るさを少し抑える → comp → limiter → スピーカー
+  //    ビブラフォン → vibe ──────┤
+  //    （一部の打楽器も）─────────┴→ reverb（部屋の響き）┘
+  //    ベース → こもらせる → duck（キックの瞬間だけ下がる）→ bassLevel ─→ master
+  // =========================================================
+  let ctx, master, reverb, drums, vibeIn, noiseBuf, bassIn, bassDuck, bassLevel;
+  let soft, wet, air, upperLp;   // 時刻（⑦）で動かすつまみ
+
+  // リバーブの「響きのかたち」：ザーッという雑音が seconds 秒かけて消える形
+  function makeImpulse(seconds) {
+    const rate = ctx.sampleRate, len = Math.floor(rate * seconds);
+    const buf = ctx.createBuffer(2, len, rate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = buf.getChannelData(ch);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2);
+    }
+    return buf;
+  }
+
+  function setupAudio() {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {}  // iPhoneのマナーモードでも鳴るように
+
+    master = ctx.createGain(); master.gain.value = 0;
+    soft = ctx.createBiquadFilter();          // 高い音を少し丸める（古いレコードのような、やわらかさ）
+    soft.type = "lowpass"; soft.frequency.value = 10000; soft.Q.value = 0.5;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -16; comp.ratio.value = 3; comp.attack.value = 0.01; comp.release.value = 0.25;
+    const limiter = ctx.createDynamicsCompressor();  // 音が割れないように、上限で止める
+    limiter.threshold.value = -3; limiter.knee.value = 0; limiter.ratio.value = 20;
+    limiter.attack.value = 0.002; limiter.release.value = 0.15;
+    master.connect(soft).connect(comp).connect(limiter).connect(ctx.destination);
+
+    reverb = ctx.createConvolver(); reverb.buffer = makeImpulse(2.6);
+    wet = ctx.createGain(); wet.gain.value = 0.5;
+    reverb.connect(wet).connect(master);
+
+    drums = ctx.createGain(); drums.gain.value = 0.9;
+    drums.connect(master);
+    // 「シャカシャカ」系（ハイハット・シェイカー・カバサ）だけをまとめる道。夕暮れで少し控えめにする
+    air = ctx.createGain(); air.gain.value = 1;
+    air.connect(drums);
+
+    // 雑音の素（スネア・ハイハット・カバサなどで使い回す）
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+
+    setupUpper();
+    setupBass();
+  }
+
+  // 雑音を1回鳴らすための部品
+  function noise(t, dur) {
+    const s = ctx.createBufferSource(); s.buffer = noiseBuf;
+    s.start(t, Math.random() * 0.5); s.stop(t + dur);
+    return s;
+  }
+  // 音の出口：じかに drums へ。send を指定すると、その分だけリバーブにも送る
+  function out(send) {
+    const g = ctx.createGain(); g.connect(drums);
+    if (send) { const s = ctx.createGain(); s.gain.value = send; g.connect(s).connect(reverb); }
+    return g;
+  }
+  // つまみを、なめらかに目標の値へ
+  function glide(param, v, tau) { param.cancelScheduledValues(ctx.currentTime); param.setTargetAtTime(v, ctx.currentTime, tau); }
+
+  // =========================================================
+  // ④ 太鼓・打楽器たち（ぜんぶその場で合成。音源ファイルなし）
+  // =========================================================
+
+  // キック：低いサイン波の高さを、すとんと落とす。最後の高さは、いまの和音の根音に合わせる
+  // （音のスケッチ1のまま。ヘッドフォンで聞いて「心地よい」と確認済みなので、触らない）
+  function hitKick(t, vel, rootMidi) {
+    let f = hz(rootMidi); while (f > 80) f /= 2; while (f < 42) f *= 2;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(f * 3.2, t);
+    o.frequency.exponentialRampToValueAtTime(f, t + 0.07);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.95 * vel, t + 0.004);
+    g.gain.setTargetAtTime(0.0001, t + 0.06, 0.11);   // 短めに消える（ベースやギターの低音とぶつからないように）
+    o.connect(g).connect(drums); o.start(t); o.stop(t + 0.9);
+    // 頭の「トッ」：ごく短い雑音（小さなスピーカーでもキックが聞こえるように）
+    const n = noise(t, 0.02), nf = ctx.createBiquadFilter(), ng = ctx.createGain();
+    nf.type = "lowpass"; nf.frequency.value = 2500;
+    ng.gain.setValueAtTime(0.18 * vel, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.015);
+    n.connect(nf).connect(ng).connect(drums);
+  }
+
+  // スネア：「タッ」という胴の音（三角波）と、「シャッ」という響き線の音（雑音）を重ねる
+  function hitSnare(t, vel) {
+    vel *= 0.9;
+    const o_ = out(0.35);
+    const o = ctx.createOscillator(), og = ctx.createGain();
+    o.type = "triangle";
+    o.frequency.setValueAtTime(220, t); o.frequency.exponentialRampToValueAtTime(175, t + 0.05);
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(0.4 * vel, t + 0.002);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    o.connect(og).connect(o_); o.start(t); o.stop(t + 0.12);
+
+    const n = noise(t, 0.3), bp = ctx.createBiquadFilter(), hp = ctx.createBiquadFilter(), ng = ctx.createGain();
+    bp.type = "bandpass"; bp.frequency.value = 2400; bp.Q.value = 0.7;
+    hp.type = "highpass"; hp.frequency.value = 700;
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.exponentialRampToValueAtTime(0.5 * vel, t + 0.003);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.07 + 0.13 * vel);   // 強く叩くほど長く鳴る
+    n.connect(bp).connect(hp).connect(ng).connect(o_);
+  }
+
+  // ハイハット：高い音だけ残した雑音を、ごく短く。open にすると長く「チー」と伸びる
+  function hitHat(t, vel, open) {
+    const n = noise(t, open ? 0.4 : 0.06), hp = ctx.createBiquadFilter(), pk = ctx.createBiquadFilter(), g = ctx.createGain();
+    hp.type = "highpass"; hp.frequency.value = 7000;
+    pk.type = "peaking"; pk.frequency.value = 10500; pk.gain.value = 6;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.16 * vel, t + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + (open ? 0.32 : 0.035));
+    n.connect(hp).connect(pk).connect(g).connect(air);
+  }
+
+  // シェイカー：雑音を、ふわっと立ち上げて、さっと消す（ハイハットより立ち上がりが遅い）
+  function hitShaker(t, vel) {
+    const n = noise(t, 0.12), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+    bp.type = "bandpass"; bp.frequency.value = 6000; bp.Q.value = 1.2;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.12 * vel, t + 0.018);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    n.connect(bp).connect(g).connect(air);
+  }
+
+  // カバサ：シェイカーより高く、ザラッとこする感じ。立ち上がりをさらに遅くする
+  function hitCabasa(t, vel) {
+    const n = noise(t, 0.14), hp = ctx.createBiquadFilter(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+    hp.type = "highpass"; hp.frequency.value = 4500;
+    bp.type = "bandpass"; bp.frequency.value = 8200; bp.Q.value = 0.8;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.13 * vel, t + 0.025);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+    n.connect(hp).connect(bp).connect(g).connect(air);
+  }
+
+  // 皮の太鼓（コンガとボンゴの共通の作り）：
+  //   たたいた瞬間だけ少し上の高さから落ちるサイン波 ＋ 皮らしい、ずれた倍音（1.59倍）＋ 「パン」という短い雑音
+  //   f：高さ（Hz） decay：鳴りの長さ  slap：「パン」の量  bright：「パン」の高さ
+  function hitSkin(t, vel, f, decay, slap, bright, send) {
+    const o_ = out(send);
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(f * 1.35, t);
+    o.frequency.exponentialRampToValueAtTime(f, t + 0.018);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.55 * vel, t + 0.003);
+    g.gain.setTargetAtTime(0.0001, t + 0.01, decay);
+    o.connect(g).connect(o_); o.start(t); o.stop(t + decay * 8);
+
+    const o2 = ctx.createOscillator(), g2 = ctx.createGain();
+    o2.type = "sine"; o2.frequency.value = f * 1.59;
+    g2.gain.setValueAtTime(0.0001, t);
+    g2.gain.exponentialRampToValueAtTime(0.16 * vel, t + 0.002);
+    g2.gain.setTargetAtTime(0.0001, t + 0.005, decay * 0.35);
+    o2.connect(g2).connect(o_); o2.start(t); o2.stop(t + decay * 4);
+
+    const n = noise(t, 0.05), bp = ctx.createBiquadFilter(), ng = ctx.createGain();
+    bp.type = "bandpass"; bp.frequency.value = bright; bp.Q.value = 1.4;
+    ng.gain.setValueAtTime(slap * vel, t);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+    n.connect(bp).connect(ng).connect(o_);
+  }
+  // コンガ：低いほう（トゥンバ）はキーの主音、高いほう（キント）は5度上（キー D なら D3 と A3）。keyShift はキーのずれ
+  const hitCongaLo = (t, v) => hitSkin(t, v, hz(50 + keyShift), 0.13, 0.12 + 0.12 * v, 1800, 0.18);
+  const hitCongaHi = (t, v) => hitSkin(t, v * 0.9, hz(57 + keyShift), 0.1, 0.1 + 0.25 * v, 2600, 0.18);  // 強くたたくと「パン」（スラップ）が増える
+  // ボンゴ：コンガより高く（キー D なら D4 と A4）、短い。1小節の中で、高・低の2つを交互に使う
+  const hitBongo = (t, v, step) => hitSkin(t, v * 0.75, hz((step % 4 === 3 ? 62 : 69) + keyShift), 0.05, 0.12, 4200, 0.12);
+
+  // リムショット（ボサノバのクリック）：スティックで太鼓の縁を「コッ」。乾いた木の音
+  function hitRim(t, vel) {
+    const o_ = out(0.2);
+    [[1650, 0.28], [520, 0.2]].forEach(([f, a]) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "triangle"; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(a * vel, t + 0.001);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.035);
+      o.connect(g).connect(o_); o.start(t); o.stop(t + 0.05);
+    });
+    const n = noise(t, 0.03), bp = ctx.createBiquadFilter(), ng = ctx.createGain();
+    bp.type = "bandpass"; bp.frequency.value = 2600; bp.Q.value = 4;
+    ng.gain.setValueAtTime(0.3 * vel, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.02);
+    n.connect(bp).connect(ng).connect(o_);
+  }
+
+  // ウッドブロック：「コン」。サイン波に、ずれた倍音（2.4倍）を足して、ごく短く。高さはキーの主音（キー D なら D6）
+  function hitWoodblock(t, vel) {
+    const o_ = out(0.25), f = hz(86 + keyShift);
+    [[1, 0.3, 0.045], [2.4, 0.1, 0.02]].forEach(([m, a, dec]) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sine"; o.frequency.value = f * m;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(a * vel, t + 0.001);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dec);
+      o.connect(g).connect(o_); o.start(t); o.stop(t + 0.08);
+    });
+  }
+
+  // トライアングル：整数倍からずれた高いサイン波を4本重ねる。
+  // 強い（x 以上）ときは長く「チーン」と響かせ、弱いときは手でミュートした短い「チッ」
+  function hitTriangle(t, vel) {
+    const open = vel >= 0.75, o_ = out(open ? 0.4 : 0.1), f = 1880;
+    [[1, 0.05], [2.71, 0.035], [4.16, 0.025], [5.43, 0.015]].forEach(([m, a], i) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sine"; o.frequency.value = f * m;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(a * vel, t + 0.002);
+      g.gain.setTargetAtTime(0.0001, t + 0.003, open ? 0.9 / (1 + i * 0.4) : 0.03);
+      o.connect(g).connect(o_); o.start(t); o.stop(t + (open ? 4 : 0.3));
+    });
+  }
+
+  // 打ち込み表の名前 → 鳴らす関数 の対応表
+  const PLAY = {
+    kick:      (t, v, c) => hitKick(t, v, c.root),
+    snare:     (t, v) => hitSnare(t + SNARE_LATE, v),
+    hat:       (t, v) => hitHat(t, v, false),
+    openhat:   (t, v) => hitHat(t, v, true),
+    shaker:    hitShaker,
+    cabasa:    hitCabasa,
+    rim:       hitRim,
+    congaLo:   hitCongaLo,
+    congaHi:   hitCongaHi,
+    bongo:     (t, v, c, step) => hitBongo(t, v, step),
+    woodblock: hitWoodblock,
+    triangle:  hitTriangle,
+  };
+
+  // =========================================================
+  // ⑤ 上物（ビブラフォン・ベル・スチールドラム）とベース
+  //    上物はリズムについてくる（②の表の upper）。
+  //    3つとも同じ「上物の道」を通る：低い成分を削って、ギターの真ん中の音域を空ける
+  //
+  //    ビブラフォン → モーター（トレモロ）─┐
+  //    ベル ─────────────────────────────┼→ 低い音を削る → 高すぎる音を丸める ─┬→ master
+  //    スチールドラム ───────────────────┘                                    └→ reverb
+  // =========================================================
+  let bellIn, steelIn;
+  function setupUpper() {
+    const hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 320; hp.Q.value = 0.6;
+    const lp = upperLp = ctx.createBiquadFilter(); lp.type = "lowpass";  lp.frequency.value = 4200;
+    hp.connect(lp);
+    const send = ctx.createGain(); send.gain.value = 0.55;
+    lp.connect(master); lp.connect(send).connect(reverb);
+
+    // ビブラフォン：本物の鍵盤は、基音のほかに「4倍」の倍音がよく鳴る。
+    // それをサイン波で重ね、モーター（トレモロ）のように音量をゆっくり揺らす
+    vibeIn = ctx.createGain(); vibeIn.gain.value = 0.32;
+    const trem = ctx.createGain(); trem.gain.value = 0.8;      // モーター：1秒に約4.6回、音量が揺れる
+    const lfo = ctx.createOscillator(), depth = ctx.createGain();
+    lfo.frequency.value = 4.6; depth.gain.value = 0.2;
+    lfo.connect(depth).connect(trem.gain); lfo.start();
+    vibeIn.connect(trem).connect(hp);
+
+    bellIn = ctx.createGain(); bellIn.gain.value = 0.3;  bellIn.connect(hp);
+    steelIn = ctx.createGain(); steelIn.gain.value = 0.3; steelIn.connect(hp);
+  }
+
+  // 鍵盤を1本たたく
+  function vibeNote(t, midi, vel) {
+    const f = hz(midi);
+    const o1 = ctx.createOscillator(), g1 = ctx.createGain();   // 基音：ゆっくり消える
+    o1.type = "sine"; o1.frequency.value = f;
+    g1.gain.setValueAtTime(0.0001, t);
+    g1.gain.exponentialRampToValueAtTime(0.5 * vel, t + 0.004);
+    g1.gain.setTargetAtTime(0.0001, t + 0.01, 1.5);
+    const o2 = ctx.createOscillator(), g2 = ctx.createGain();   // 4倍の倍音：すぐ消える（「コン」という金属らしさ）
+    o2.type = "sine"; o2.frequency.value = f * 4;
+    g2.gain.setValueAtTime(0.0001, t);
+    g2.gain.exponentialRampToValueAtTime(0.14 * vel, t + 0.002);
+    g2.gain.setTargetAtTime(0.0001, t + 0.004, 0.18);
+    o1.connect(g1).connect(vibeIn); o2.connect(g2).connect(vibeIn);
+    o1.start(t); o2.start(t); o1.stop(t + 7); o2.stop(t + 2);
+  }
+  // 和音をたたく：下の音から上へ、ほんの少しずつずらして（手でたたく感じ）
+  function vibeChord(t, notes, vel) {
+    notes.forEach((m, i) => vibeNote(t + i * 0.022 + Math.random() * 0.008, m, vel * (0.85 + Math.random() * 0.15)));
+  }
+
+  // ベル（チェレスタ風）：FM合成。音の高さを別の音（4倍の高さ）で細かく揺らして、金属の響きをつくる。
+  // 揺らしの深さをすぐに浅くするので、たたいた瞬間だけ明るく、すぐ丸い音に落ち着く
+  function bellNote(t, midi, vel) {
+    const f = hz(midi);
+    const car = ctx.createOscillator(), mod = ctx.createOscillator(), modDepth = ctx.createGain(), g = ctx.createGain();
+    car.type = "sine"; car.frequency.value = f;
+    mod.type = "sine"; mod.frequency.value = f * 4;
+    modDepth.gain.setValueAtTime(f * 1.6, t);
+    modDepth.gain.setTargetAtTime(f * 0.06, t, 0.09);
+    mod.connect(modDepth).connect(car.frequency);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.5 * vel, t + 0.003);
+    g.gain.setTargetAtTime(0.0001, t + 0.01, 0.9);
+    car.connect(g).connect(bellIn);
+    car.start(t); mod.start(t); car.stop(t + 5); mod.stop(t + 5);
+  }
+  // 和音を、下から上へ8分音符ずつ、ゆっくりほどいて鳴らす（刻まずに、置くだけ）
+  function bellArp(t, notes, stepDur, vel) {
+    notes.forEach((m, i) => bellNote(t + i * 2 * stepDur + Math.random() * 0.01, m, vel * (0.85 + Math.random() * 0.15)));
+  }
+
+  // スチールドラム：基音に、オクターブ上（2倍）と、そのさらに5度上（3倍）の倍音を重ねる。
+  // 倍音ほど早く消えるので、「ポン」と明るく鳴って、すぐやわらかくなる
+  function steelNote(t, midi, vel) {
+    const f = hz(midi);
+    [[1, 0.5, 0.32], [2.003, 0.3, 0.14], [3, 0.14, 0.07]].forEach(([m, a, dec]) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sine"; o.frequency.value = f * m;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(a * vel, t + 0.004);
+      g.gain.setTargetAtTime(0.0001, t + 0.01, dec);
+      o.connect(g).connect(steelIn); o.start(t); o.stop(t + dec * 8);
+    });
+  }
+  // スチールドラムのフレーズ：2小節でひとまわり。[何マス目か, 和音の何番目の音か（0が下）, 強さ]
+  // 和音の上の3音から選ぶので、和音が変わればフレーズの音も自然に変わる
+  const STEEL_PHRASE = [
+    [0, 3, 0.8], [3, 2, 0.55], [6, 1, 0.6], [10, 2, 0.7], [14, 3, 0.45],
+    [18, 1, 0.6], [22, 2, 0.7], [25, 3, 0.5], [28, 2, 0.6],
+  ];
+  // ゆらぎに応じて、ときどき休む、ときどき隣の音に変える（ゆらぎ 0 なら表どおり）
+  function steelAt(rStep, tt, chord) {
+    const hit = STEEL_PHRASE.find(p => p[0] === rStep);
+    if (!hit || Math.random() < yuragi * 0.4) return;
+    let i = hit[1];
+    if (Math.random() < yuragi * 0.4) i = Math.min(3, Math.max(1, i + (Math.random() < 0.5 ? -1 : 1)));
+    steelNote(tt, chord.notes[i], hit[2] * (0.88 + Math.random() * 0.12));
+  }
+
+  // ベース：丸いサイン波に、ほんの少し倍音を足した、やわらかい音。
+  // 和音が変わるところで根音を長く伸ばすだけ。キックが鳴る瞬間だけ音量を下げて、キックの輪郭を守る
+  let lastBass = null;
+  function setupBass() {
+    bassIn = ctx.createGain(); bassIn.gain.value = 1;
+    const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 420; lp.Q.value = 0.5;
+    bassDuck = ctx.createGain(); bassDuck.gain.value = 1;
+    bassLevel = ctx.createGain(); bassLevel.gain.value = want.bass === "on" ? BASS_LEVEL : 0;
+    bassIn.connect(lp).connect(bassDuck).connect(bassLevel).connect(master);
+  }
+  function bassNote(t, rootMidi, dur) {
+    if (lastBass) {           // 前の音が残っていたら、新しい音の頭で消す（低音どうしが濁らないように）
+      lastBass.gain.cancelScheduledValues(t);
+      lastBass.gain.setTargetAtTime(0.0001, t, 0.04);
+    }
+    let f = hz(rootMidi); while (f >= 120) f /= 2; while (f < 60) f *= 2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(1, t + 0.06);
+    g.gain.setTargetAtTime(0.55, t + 0.1, 1.2);                      // 指ではじいたあと、すこし沈んで伸びる
+    g.gain.setTargetAtTime(0.0001, t + Math.max(0.2, dur - 0.15), 0.06);
+    const o = ctx.createOscillator(), o2 = ctx.createOscillator(), g2 = ctx.createGain();
+    o.type = "sine"; o.frequency.value = f;
+    o2.type = "triangle"; o2.frequency.value = f * 2; g2.gain.value = 0.08;   // ほんの少しの倍音（小さなスピーカーでも聞こえるように）
+    o.connect(g); o2.connect(g2).connect(g); g.connect(bassIn);
+    o.start(t); o2.start(t); o.stop(t + dur + 0.6); o2.stop(t + dur + 0.6);
+    lastBass = g;
+  }
+  // キックの瞬間だけ、ベースを一瞬下げる
+  function duckBass(t) {
+    bassDuck.gain.setTargetAtTime(0.35, t, 0.004);
+    bassDuck.gain.setTargetAtTime(1, t + 0.05, 0.09);
+  }
+
+  // =========================================================
+  // ⑥ 拍の進め方と操作
+  //    25ミリ秒ごとに起きて、「これから0.12秒のあいだに鳴る音」を正確な時刻つきで予約する。
+  //    （JavaScript のタイマーは少しずれるが、Web Audio の予約は正確なので、リズムがよれない）
+  //    選んだキー・進行・リズムは、次の小節の頭で切りかわる（演奏中に急に変わって、つまずかないように）
+  // =========================================================
+  const want = { key: "D", prog: "hiru", rhythm: "breaks", bass: "off" };   // 画面で選んでいるもの
+  const cur  = { key: "D", prog: "hiru", rhythm: "breaks" };                // いま鳴っているもの
+  let keyShift = 0;                                               // いまのキーが、D から何半音ずれているか
+  let progStartBar = 0, rhythmStartBar = 0;                       // それぞれ、何小節目から始めたか
+  let playing = false, step = 0, nextTime = 0, timer = null;
+  let fillBar = false, guest = null;   // この小節にフィルを入れるか／いまのお客さんの打楽器
+
+  function scheduleStep(s, t) {
+    const bar = Math.floor(s / 16), sIn = s % 16;
+    // 小節の頭で、選び直されたものに切りかえる（キーか進行が変わったら、進行を頭から始め直す）
+    if (sIn === 0) {
+      if (want.key !== cur.key)       { cur.key = want.key; keyShift = KEYS[cur.key].shift; progStartBar = bar; }
+      if (want.prog !== cur.prog)     { cur.prog = want.prog; progStartBar = bar; }
+      if (want.rhythm !== cur.rhythm) { cur.rhythm = want.rhythm; rhythmStartBar = bar; guest = null; }
+      const rBar = bar - rhythmStartBar;
+      // 4小節ごとの終わりの小節で、ゆらぎに応じて、フィルを入れるか決める
+      fillBar = rBar % 4 === 3 && Math.random() < yuragi * 0.7;
+      // 8小節ごとに、お客さんの打楽器を選び直す（ゆらぎが大きいほど、来やすい）
+      if (rBar % 8 === 0) {
+        const tracksHere = Object.keys(RHYTHMS[cur.rhythm].tracks);
+        const cands = Object.keys(GUESTS).filter(g => Object.keys(GUESTS[g].tracks).every(tr => !tracksHere.includes(tr)));
+        guest = (cands.length && Math.random() < yuragi * 1.2) ? cands[Math.floor(Math.random() * cands.length)] : null;
+      }
+    }
+    const rh = RHYTHMS[cur.rhythm], prog = PROGS[cur.prog];
+    const rStep = ((bar - rhythmStartBar) % 2) * 16 + sIn;          // リズムの表の何マス目か（0〜31）
+    const pBar = (bar - progStartBar) % prog.totalBars;              // 進行の何小節目か
+    const entry = prog.list.find(e => pBar >= e.start && pBar < e.start + e.bars);
+    const chord = shifted(entry.chord, cur.key), chordBar = pBar - entry.start;   // キーに合わせてずらした和音
+    const stepDur = 60 / tempo / 4;
+
+    const swingLate = (s % 2 === 1) ? (rh.swing - 0.5) * 2 * stepDur : 0;   // 裏の16分を遅らせる＝ハネ
+    const tt = t + swingLate;
+    const jit = () => (Math.random() * 2 - 1) * HUMAN;
+    const spread = 0.12 + yuragi * 0.15;                 // 強さの揺れ幅。ゆらぎが大きいほど広がる
+    const v = () => 1 - spread + Math.random() * spread;
+    const hit = (track, lvl) => {
+      const when = tt + jit();
+      PLAY[track](when, lvl * v(), chord, sIn);
+      if (track === "kick") duckBass(when);
+    };
+
+    // 打ち込み表の音
+    Object.entries(rh.steps).forEach(([track, cells]) => {
+      let ch = cells[rStep], fromFill = false;
+      // フィルの小節では、最後の1拍をフィルの表で上書きする（固定の音は上書きしない）
+      const fc = fillBar && rh.fillSteps[track] && !isFixed(rh, track, rStep) && rh.fillSteps[track][sIn];
+      if (fc && fc !== ".") { ch = fc; fromFill = true; }
+      let lvl = levelOf(ch);
+      // 鳴る確率：固定の音とフィル以外は、ゆらぎに応じて、ときどき抜ける（弱い音ほど抜けやすい）
+      if (lvl && !fromFill && !isFixed(rh, track, rStep) && Math.random() < yuragi * (0.45 - 0.25 * lvl)) lvl = 0;
+      // ゴーストノート：空いたマスに、ときどきごく小さい音を足す（スネアは拍の頭には足さない）
+      if (!lvl && ch === "." && GHOSTABLE[track] && !(track === "snare" && sIn % 4 === 0)
+          && Math.random() < yuragi * GHOSTABLE[track]) lvl = 0.18;
+      if (lvl) hit(track, lvl);
+    });
+    // フィルにだけ出てくる段（打ち込み表にない段）
+    if (fillBar) Object.entries(rh.fillSteps).forEach(([track, cells]) => {
+      if (!rh.steps[track]) { const lvl = levelOf(cells[sIn]); if (lvl) hit(track, lvl); }
+    });
+
+    // お客さんの打楽器：8小節かけて、ゆっくり大きくなって、また小さくなる
+    if (guest) {
+      const swell = GUEST_SWELL[(bar - rhythmStartBar) % 8];
+      Object.entries(GUESTS[guest].steps).forEach(([track, cells]) => {
+        const lvl = levelOf(cells[rStep]);
+        if (lvl && Math.random() > yuragi * 0.3) hit(track, lvl * swell);
+      });
+    }
+
+    // ベース：和音が変わるところで、根音を長く伸ばす
+    if (chordBar === 0 && sIn === 0) bassNote(t, chord.root, entry.bars * 16 * stepDur);
+
+    // 上物：リズムごとに楽器と鳴らし方が変わる
+    if (rh.upper === "vibe") {
+      // 和音が変わるところで1回。2小節続く和音では、2小節目の3拍目の裏で、そっともう1回（上の3音だけ）
+      if (chordBar === 0 && sIn === 0) vibeChord(t, chord.notes, 0.9);
+      if (chordBar === 1 && sIn === 10) vibeChord(tt, chord.notes.slice(1), 0.45);
+    } else if (rh.upper === "bell") {
+      // 和音が変わるところで、下から上へほどいて鳴らす。2小節目の頭で、いちばん上の音だけそっと
+      if (chordBar === 0 && sIn === 0) bellArp(t, chord.notes, stepDur, 0.8);
+      if (chordBar === 1 && sIn === 0) bellNote(t, chord.notes[3], 0.4);
+    } else if (rh.upper === "steel") {
+      steelAt(rStep, tt + jit(), chord);
+    }
+
+    // 時刻（⑦）で重なるもの
+    // 昼のきらめき：ベルかスチールドラムの高い音（和音の音の1オクターブ上）が、ときどき1音だけ
+    if (sIn % 4 === 2 && Math.random() < 0.12 * Math.pow(1 - dusk, 1.5)) {
+      const m = chord.notes[1 + Math.floor(Math.random() * 3)] + 12;
+      (Math.random() < 0.5 ? bellNote : steelNote)(tt + jit(), m, 0.22 + Math.random() * 0.1);
+    }
+    // 夕方のビブラフォン：ビブラフォン以外のリズムでも、和音がうっすら後ろで鳴る（夕暮れに近いほど大きく）
+    if (rh.upper !== "vibe" && dusk > 0.3) {
+      const amt = (dusk - 0.3) / 0.7;
+      if (chordBar === 0 && sIn === 0) vibeChord(t + 0.03, chord.notes, 0.5 * amt);
+      if (chordBar === 1 && sIn === 10) vibeChord(tt, chord.notes.slice(1), 0.25 * amt);
+    }
+
+    // 画面：その時刻になったら、点と和音の名前を更新する
+    const shownKey = cur.key, shownProg = cur.prog;
+    setTimeout(() => {
+      if (!playing) return;
+      showStep(sIn);
+      if (sIn === 0) { refreshPicks(); showProg(shownProg, entry.chord, shownKey); }
+    }, Math.max(0, (t - ctx.currentTime) * 1000));
+  }
+
+  function tick() {
+    while (nextTime < ctx.currentTime + 0.12) {
+      scheduleStep(step, nextTime);
+      nextTime += 60 / tempo / 4;      // 1マス＝16分音符の長さ。テンポを変えると、次のマスからすぐ効く
+      step++;
+    }
+  }
+
+  function start() {
+    if (!ctx) setupAudio();
+    ctx.resume();
+    if (lastBass) { lastBass.gain.cancelScheduledValues(ctx.currentTime); lastBass.gain.setValueAtTime(0.0001, ctx.currentTime); lastBass = null; }
+    master.gain.cancelScheduledValues(ctx.currentTime);
+    master.gain.setTargetAtTime(0.8, ctx.currentTime, 0.05);
+    cur.key = want.key; keyShift = KEYS[cur.key].shift;
+    cur.prog = want.prog; cur.rhythm = want.rhythm; progStartBar = rhythmStartBar = 0;
+    playing = true; step = 0; nextTime = ctx.currentTime + 0.1;
+    timer = setInterval(tick, 25); tick();
+    playBtn.textContent = "停止"; playBtn.classList.add("on");
+    refreshPicks();
+    applyDusk(0.01);
+  }
+  function stop() {
+    playing = false; clearInterval(timer); timer = null;
+    glide(master.gain, 0, 0.4);         // ぷつっと切らず、0.4秒ほどで消える（響きが少し残る）
+    playBtn.textContent = "再生"; playBtn.classList.remove("on");
+    showStep(-1); refreshPicks(); showFirst();
+  }
+
+  // =========================================================
+  // ⑦ 時刻（昼下がり → 夕暮れ）
+  //    dusk は 0（昼下がり）〜 1（夕暮れ）。音と画面の色を、ゆっくりなめらかに変える
+  //    「移ろう」を押すと、再生中だけ、30分ほどかけて夕暮れまで進み、そこで止まる
+  // =========================================================
+  let dusk = 0, driftTimer = null;
+  const DRIFT_MINUTES = 30;
+  const lerp = (a, b, x) => a + (b - a) * x;
+  // 色を混ぜる（"#rrggbb" どうし）
+  function mix(c1, c2, x) {
+    const a = parseInt(c1.slice(1), 16), b = parseInt(c2.slice(1), 16);
+    const ch = sh => Math.round(lerp((a >> sh) & 255, (b >> sh) & 255, x));
+    return "rgb(" + ch(16) + "," + ch(8) + "," + ch(0) + ")";
+  }
+  function applyDusk(tau = 2) {
+    // 画面の色：昼の和紙色から、夕日の色へ
+    const st = document.body.style;
+    st.setProperty("--sky1", mix("#f3ede2", "#efdcc8", dusk));
+    st.setProperty("--sky2", mix("#efe6d8", "#e8c9ad", dusk));
+    st.setProperty("--sky3", mix("#ead6c2", "#d9a888", dusk));
+    duskOut.textContent = dusk < 0.34 ? "昼下がり" : dusk < 0.67 ? "夕方" : "夕暮れ";
+    if (!ctx) return;
+    // 音：夕暮れほど、高い音が丸く、響きが多く、シャカシャカが控えめに
+    glide(soft.frequency, 10000 * Math.pow(0.55, dusk), tau);   // 10000Hz → 5500Hz
+    glide(upperLp.frequency, lerp(4200, 3000, dusk), tau);
+    glide(wet.gain, lerp(0.5, 0.68, dusk), tau);
+    glide(air.gain, lerp(1, 0.7, dusk), tau);
+  }
+  function setDrift(on) {
+    clearInterval(driftTimer); driftTimer = null;
+    driftBtn.classList.toggle("on", on);
+    if (!on) return;
+    driftTimer = setInterval(() => {
+      if (!playing) return;                                 // 止めているあいだは進まない
+      dusk = Math.min(1, dusk + 1 / (DRIFT_MINUTES * 60));
+      duskIn.value = Math.round(dusk * 1000); applyDusk();
+      if (dusk >= 1) setDrift(false);                       // 夕暮れに着いたら止まる
+    }, 1000);
+  }
+
+  // ---- 画面の部品 ----
+  const playBtn = document.getElementById("play");
+  const tempoIn = document.getElementById("tempo"), tempoOut = document.getElementById("tempoout");
+  const chordEl = document.getElementById("chord"), progEl = document.getElementById("prog"), dotsEl = document.getElementById("dots");
+  const dots = [];
+  for (let i = 0; i < 16; i++) { const d = document.createElement("span"); dotsEl.appendChild(d); dots.push(d); }
+  function showStep(i) { dots.forEach((d, k) => d.classList.toggle("now", k === i)); }
+
+  // いまの和音と、進行の一覧（いま鳴っている和音を濃く）。名前はキーに合わせて書く
+  function showProg(progKey, chord, key) {
+    chordEl.innerHTML = chordName(chord, key) + "<small>" + chordRead(chord, key) + "</small>";
+    progEl.innerHTML = PROGS[progKey].list
+      .map(e => '<b class="' + (e.chord === chord ? "now" : "") + '">' + chordName(e.chord, key) + "</b><i>（" + e.bars + "）</i>")
+      .join(" → ");
+  }
+  // 止まっているときは、選んでいる進行の最初の和音を出しておく
+  const showFirst = () => showProg(want.prog, PROGS[want.prog].list[0].chord, want.key);
+
+  // キーの選択欄
+  const keySel = document.getElementById("pickKey");
+  Object.keys(KEYS).forEach(k => { const o = document.createElement("option"); o.value = k; o.textContent = k; keySel.appendChild(o); });
+  keySel.value = want.key;
+  keySel.addEventListener("change", () => choose("key", keySel.value));
+
+  // 選ぶ欄のボタンを並べる
+  const picks = {
+    prog:   { el: document.getElementById("pickProg"),   items: Object.entries(PROGS).map(([k, p]) => [k, p.name]) },
+    rhythm: { el: document.getElementById("pickRhythm"), items: Object.entries(RHYTHMS).map(([k, r]) => [k, r.name]) },
+    bass:   { el: document.getElementById("pickBass"),   items: [["off", "なし"], ["on", "うっすら"]] },
+  };
+  Object.entries(picks).forEach(([kind, p]) => {
+    p.buttons = p.items.map(([key, label]) => {
+      const b = document.createElement("button"); b.textContent = label; b.dataset.key = key;
+      b.addEventListener("click", () => choose(kind, key));
+      p.el.appendChild(b); return b;
+    });
+  });
+  function choose(kind, key) {
+    want[kind] = key;
+    if (kind === "bass" && ctx) glide(bassLevel.gain, key === "on" ? BASS_LEVEL : 0, 0.3);   // ベースはすぐ効く
+    if ((kind === "prog" || kind === "key") && !playing) showFirst();
+    refreshPicks();
+  }
+  // ボタンの見た目：いま鳴っているものは黒、次の小節を待っているものは枠だけ
+  // あわせて「いまの上物」も書きかえる
+  const UPPER_NAMES = { vibe: "ビブラフォン", bell: "ベル", steel: "スチールドラム" };
+  const upperEl = document.getElementById("upper");
+  function refreshPicks() {
+    const k = playing ? cur.key : want.key, pr = playing ? cur.prog : want.prog;
+    // 「夕暮れ」は平行調のマイナーから始まるので、その名前も添える（キー D なら Bm）
+    const minor = pr === "yugure" ? "（夕暮れは " + noteName(11 + KEYS[k].shift, k) + "m）" : "";
+    upperEl.textContent = "キー " + k + minor + " ／ 上物：" + UPPER_NAMES[RHYTHMS[playing ? cur.rhythm : want.rhythm].upper];
+    keySel.classList.toggle("wait", playing && want.key !== cur.key);   // 次の小節を待っているあいだ
+    Object.entries(picks).forEach(([kind, p]) => {
+      const now = (playing && kind !== "bass") ? cur[kind] : want[kind];
+      p.buttons.forEach(b => {
+        b.classList.toggle("on", b.dataset.key === now);
+        b.classList.toggle("wait", b.dataset.key === want[kind] && b.dataset.key !== now);
+      });
+    });
+  }
+  refreshPicks();
+  showFirst();
+
+  playBtn.addEventListener("click", () => playing ? stop() : start());
+  tempoIn.addEventListener("input", () => { tempo = +tempoIn.value; tempoOut.textContent = tempo + " BPM"; });
+  const yurIn = document.getElementById("yuragi"), yurOut = document.getElementById("yuragiout");
+  yurIn.addEventListener("input", () => { yuragi = yurIn.value / 100; yurOut.textContent = yurIn.value; });
+  const duskIn = document.getElementById("dusk"), duskOut = document.getElementById("duskout"), driftBtn = document.getElementById("drift");
+  // 手でつまみを動かしたら、自動の移ろいは止める
+  duskIn.addEventListener("input", () => { setDrift(false); dusk = duskIn.value / 1000; applyDusk(0.3); });
+  driftBtn.addEventListener("click", () => setDrift(!driftTimer && dusk < 1));
+  applyDusk();
+  // スペースキーでも再生／停止
+  document.addEventListener("keydown", e => { if (e.code === "Space") { e.preventDefault(); playing ? stop() : start(); } });
+})();
+</script>
+</body>
+</html>

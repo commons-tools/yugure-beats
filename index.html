@@ -115,6 +115,13 @@
   .ctrl input[type=range] { flex: 1; min-width: 90px; height: 40px; margin: 0; accent-color: #3a3230; }
   .ctrl output { min-width: 4.2em; text-align: left; font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
 
+  /* すみの小さな数字：いま鳴っている音と、配線が残っている部品の数（負荷がたまっていないかを見る） */
+  .meter {
+    position: fixed; right: 8px; bottom: calc(6px + env(safe-area-inset-bottom)); z-index: 5;
+    font-size: 10px; letter-spacing: 0.04em; color: var(--ink-soft); opacity: .8;
+    font-variant-numeric: tabular-nums; pointer-events: none;
+  }
+
   /* スマホ：文字とすき間を、もう少し小さく */
   @media (max-width: 480px) {
     main { gap: 8px; }
@@ -185,6 +192,7 @@
     </div>
   </div>
 </main>
+<div class="meter" id="meter" aria-hidden="true"></div>
 
 <script>
 (() => {
@@ -406,6 +414,26 @@
     setupBass();
   }
 
+  // ---- 鳴り終わった音の片づけ ----
+  // 1音ごとに作った部品は、鳴り終わったら必ず配線を外す。
+  // 外さないと、iPhone の Safari は部品を処理し続けて、時間がたつほど重くなり、最後は音が破綻する。
+  //   srcs：音のもと（発振器・雑音）。stop() したもの
+  //   parts：そのほかの部品（音量・フィルターなど）
+  // 音のもとがぜんぶ鳴り終わったら（onended）、まとめて外す。数はすみの表示（meter）に出す
+  let liveSrcs = 0, liveParts = 0;
+  function cleanup(srcs, parts) {
+    let left = srcs.length;
+    liveSrcs += srcs.length; liveParts += srcs.length + parts.length;
+    srcs.forEach(src => {
+      src.onended = () => {
+        liveSrcs--;
+        if (--left > 0) return;
+        srcs.concat(parts).forEach(n => { try { n.disconnect(); } catch (e) {} });
+        liveParts -= srcs.length + parts.length;
+      };
+    });
+  }
+
   // 雑音を1回鳴らすための部品
   function noise(t, dur) {
     const s = ctx.createBufferSource(); s.buffer = noiseBuf;
@@ -413,9 +441,11 @@
     return s;
   }
   // 音の出口：じかに drums へ。send を指定すると、その分だけリバーブにも送る
+  // （1打ごとに作るので、parts に入れておき、鳴り終わったら cleanup で外す）
   function out(send) {
     const g = ctx.createGain(); g.connect(drums);
-    if (send) { const s = ctx.createGain(); s.gain.value = send; g.connect(s).connect(reverb); }
+    g.parts = [g];
+    if (send) { const s = ctx.createGain(); s.gain.value = send; g.connect(s).connect(reverb); g.parts.push(s); }
     return g;
   }
   // つまみを、なめらかに目標の値へ
@@ -442,6 +472,7 @@
     nf.type = "lowpass"; nf.frequency.value = 2500;
     ng.gain.setValueAtTime(0.18 * vel, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.015);
     n.connect(nf).connect(ng).connect(drums);
+    cleanup([o, n], [g, nf, ng]);
   }
 
   // スネア：「タッ」という胴の音（三角波）と、「シャッ」という響き線の音（雑音）を重ねる
@@ -463,6 +494,7 @@
     ng.gain.exponentialRampToValueAtTime(0.5 * vel, t + 0.003);
     ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.07 + 0.13 * vel);   // 強く叩くほど長く鳴る
     n.connect(bp).connect(hp).connect(ng).connect(o_);
+    cleanup([o, n], [og, bp, hp, ng, ...o_.parts]);
   }
 
   // ハイハット：高い音だけ残した雑音を、ごく短く。open にすると長く「チー」と伸びる
@@ -474,6 +506,7 @@
     g.gain.exponentialRampToValueAtTime(0.16 * vel, t + 0.002);
     g.gain.exponentialRampToValueAtTime(0.0001, t + (open ? 0.32 : 0.035));
     n.connect(hp).connect(pk).connect(g).connect(air);
+    cleanup([n], [hp, pk, g]);
   }
 
   // シェイカー：雑音を、ふわっと立ち上げて、さっと消す（ハイハットより立ち上がりが遅い）
@@ -484,6 +517,7 @@
     g.gain.exponentialRampToValueAtTime(0.12 * vel, t + 0.018);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
     n.connect(bp).connect(g).connect(air);
+    cleanup([n], [bp, g]);
   }
 
   // カバサ：シェイカーより高く、ザラッとこする感じ。立ち上がりをさらに遅くする
@@ -495,6 +529,7 @@
     g.gain.exponentialRampToValueAtTime(0.13 * vel, t + 0.025);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
     n.connect(hp).connect(bp).connect(g).connect(air);
+    cleanup([n], [hp, bp, g]);
   }
 
   // 皮の太鼓（コンガとボンゴの共通の作り）：
@@ -523,6 +558,7 @@
     ng.gain.setValueAtTime(slap * vel, t);
     ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
     n.connect(bp).connect(ng).connect(o_);
+    cleanup([o, o2, n], [g, g2, bp, ng, ...o_.parts]);
   }
   // コンガ：低いほう（トゥンバ）はキーの主音、高いほう（キント）は5度上（キー D なら D3 と A3）。keyShift はキーのずれ
   const hitCongaLo = (t, v) => hitSkin(t, v, hz(50 + keyShift), 0.13, 0.12 + 0.12 * v, 1800, 0.18);
@@ -532,9 +568,10 @@
 
   // リムショット（ボサノバのクリック）：スティックで太鼓の縁を「コッ」。乾いた木の音
   function hitRim(t, vel) {
-    const o_ = out(0.2);
+    const o_ = out(0.2), srcs = [], parts = [...o_.parts];
     [[1650, 0.28], [520, 0.2]].forEach(([f, a]) => {
       const o = ctx.createOscillator(), g = ctx.createGain();
+      srcs.push(o); parts.push(g);
       o.type = "triangle"; o.frequency.value = f;
       g.gain.setValueAtTime(0.0001, t);
       g.gain.exponentialRampToValueAtTime(a * vel, t + 0.001);
@@ -545,33 +582,38 @@
     bp.type = "bandpass"; bp.frequency.value = 2600; bp.Q.value = 4;
     ng.gain.setValueAtTime(0.3 * vel, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.02);
     n.connect(bp).connect(ng).connect(o_);
+    cleanup(srcs.concat(n), parts.concat(bp, ng));
   }
 
   // ウッドブロック：「コン」。サイン波に、ずれた倍音（2.4倍）を足して、ごく短く。高さはキーの主音（キー D なら D6）
   function hitWoodblock(t, vel) {
-    const o_ = out(0.25), f = hz(86 + keyShift);
+    const o_ = out(0.25), f = hz(86 + keyShift), srcs = [], parts = [...o_.parts];
     [[1, 0.3, 0.045], [2.4, 0.1, 0.02]].forEach(([m, a, dec]) => {
       const o = ctx.createOscillator(), g = ctx.createGain();
+      srcs.push(o); parts.push(g);
       o.type = "sine"; o.frequency.value = f * m;
       g.gain.setValueAtTime(0.0001, t);
       g.gain.exponentialRampToValueAtTime(a * vel, t + 0.001);
       g.gain.exponentialRampToValueAtTime(0.0001, t + dec);
       o.connect(g).connect(o_); o.start(t); o.stop(t + 0.08);
     });
+    cleanup(srcs, parts);
   }
 
   // トライアングル：整数倍からずれた高いサイン波を4本重ねる。
   // 強い（x 以上）ときは長く「チーン」と響かせ、弱いときは手でミュートした短い「チッ」
   function hitTriangle(t, vel) {
-    const open = vel >= 0.75, o_ = out(open ? 0.4 : 0.1), f = 1880;
+    const open = vel >= 0.75, o_ = out(open ? 0.4 : 0.1), f = 1880, srcs = [], parts = [...o_.parts];
     [[1, 0.05], [2.71, 0.035], [4.16, 0.025], [5.43, 0.015]].forEach(([m, a], i) => {
       const o = ctx.createOscillator(), g = ctx.createGain();
+      srcs.push(o); parts.push(g);
       o.type = "sine"; o.frequency.value = f * m;
       g.gain.setValueAtTime(0.0001, t);
       g.gain.exponentialRampToValueAtTime(a * vel, t + 0.002);
       g.gain.setTargetAtTime(0.0001, t + 0.003, open ? 0.9 / (1 + i * 0.4) : 0.03);
       o.connect(g).connect(o_); o.start(t); o.stop(t + (open ? 4 : 0.3));
     });
+    cleanup(srcs, parts);
   }
 
   // 打ち込み表の名前 → 鳴らす関数 の対応表
@@ -635,6 +677,7 @@
     g2.gain.setTargetAtTime(0.0001, t + 0.004, 0.18);
     o1.connect(g1).connect(vibeIn); o2.connect(g2).connect(vibeIn);
     o1.start(t); o2.start(t); o1.stop(t + 7); o2.stop(t + 2);
+    cleanup([o1, o2], [g1, g2]);
   }
   // 和音をたたく：下の音から上へ、ほんの少しずつずらして（手でたたく感じ）
   function vibeChord(t, notes, vel) {
@@ -656,6 +699,7 @@
     g.gain.setTargetAtTime(0.0001, t + 0.01, 0.9);
     car.connect(g).connect(bellIn);
     car.start(t); mod.start(t); car.stop(t + 5); mod.stop(t + 5);
+    cleanup([car, mod], [modDepth, g]);
   }
   // 和音を、下から上へ8分音符ずつ、ゆっくりほどいて鳴らす（刻まずに、置くだけ）
   function bellArp(t, notes, stepDur, vel) {
@@ -666,14 +710,17 @@
   // 倍音ほど早く消えるので、「ポン」と明るく鳴って、すぐやわらかくなる
   function steelNote(t, midi, vel) {
     const f = hz(midi);
+    const srcs = [], parts = [];
     [[1, 0.5, 0.32], [2.003, 0.3, 0.14], [3, 0.14, 0.07]].forEach(([m, a, dec]) => {
       const o = ctx.createOscillator(), g = ctx.createGain();
+      srcs.push(o); parts.push(g);
       o.type = "sine"; o.frequency.value = f * m;
       g.gain.setValueAtTime(0.0001, t);
       g.gain.exponentialRampToValueAtTime(a * vel, t + 0.004);
       g.gain.setTargetAtTime(0.0001, t + 0.01, dec);
       o.connect(g).connect(steelIn); o.start(t); o.stop(t + dec * 8);
     });
+    cleanup(srcs, parts);
   }
   // スチールドラムのフレーズ：2小節でひとまわり。[何マス目か, 和音の何番目の音か（0が下）, 強さ]
   // 和音の上の3音から選ぶので、和音が変わればフレーズの音も自然に変わる
@@ -716,10 +763,13 @@
     o2.type = "triangle"; o2.frequency.value = f * 2; g2.gain.value = 0.08;   // ほんの少しの倍音（小さなスピーカーでも聞こえるように）
     o.connect(g); o2.connect(g2).connect(g); g.connect(bassIn);
     o.start(t); o2.start(t); o.stop(t + dur + 0.6); o2.stop(t + dur + 0.6);
+    cleanup([o, o2], [g, g2]);
     lastBass = g;
   }
   // キックの瞬間だけ、ベースを一瞬下げる
+  // （新しい予定を入れる前に、この先の古い予定を消す。消さないと予定の表が長くなり続けて重くなる）
   function duckBass(t) {
+    bassDuck.gain.cancelScheduledValues(t);
     bassDuck.gain.setTargetAtTime(0.35, t, 0.004);
     bassDuck.gain.setTargetAtTime(1, t + 0.05, 0.09);
   }
@@ -839,6 +889,12 @@
   }
 
   function tick() {
+    // 画面ロックなどでタイマーが止まっていたら、遅れた分はまとめて鳴らさずに飛ばす
+    // （一気に鳴らすと、一瞬で大量の音が重なって、音が割れる）
+    while (nextTime < ctx.currentTime - 0.05) {
+      nextTime += 60 / tempo / 4;
+      step++;
+    }
     while (nextTime < ctx.currentTime + 0.12) {
       scheduleStep(step, nextTime);
       nextTime += 60 / tempo / 4;      // 1マス＝16分音符の長さ。テンポを変えると、次のマスからすぐ効く
@@ -855,6 +911,7 @@
     cur.key = want.key; keyShift = KEYS[cur.key].shift;
     cur.prog = want.prog; cur.rhythm = want.rhythm; progStartBar = rhythmStartBar = 0;
     playing = true; step = 0; nextTime = ctx.currentTime + 0.1;
+    clearInterval(timer);               // 古いタイマーが残っていたら止める（2本重ならないように）
     timer = setInterval(tick, 25); tick();
     playBtn.textContent = "停止"; playBtn.classList.add("on");
     refreshPicks();
@@ -980,6 +1037,9 @@
   duskIn.addEventListener("input", () => { setDrift(false); dusk = duskIn.value / 1000; applyDusk(0.3); });
   driftBtn.addEventListener("click", () => setDrift(!driftTimer && dusk < 1));
   applyDusk();
+  // すみの表示：いま鳴っている音の数と、配線が残っている部品の数。時間がたっても増え続けなければ大丈夫
+  const meterEl = document.getElementById("meter");
+  setInterval(() => { meterEl.textContent = ctx ? "鳴っている音 " + liveSrcs + " ／ 部品 " + liveParts : ""; }, 500);
   // スペースキーでも再生／停止
   document.addEventListener("keydown", e => { if (e.code === "Space") { e.preventDefault(); playing ? stop() : start(); } });
 })();
