@@ -22,6 +22,7 @@
        ⑤ 上物とベース ……… ビブラフォン・ベル・スチールドラム、ベース
        ⑥ 拍の進め方と操作 … 先読み予約、切りかえ、再生／停止
        ⑦ 時刻 ……………………… 昼下がり → 夕暮れの移ろい（音と画面の色）
+       ⑧ 録音 ……………………… 鳴っている音を録って、保存する（霧のドローンと同じ作り）
 
   音をいじるなら、まず①と②の表だけ触るのがおすすめです。
   検索（⌘F）で「①」「②」…と打つと、その場所へ飛べます。
@@ -84,6 +85,26 @@
     padding: 12px 44px; min-height: 46px; min-width: 170px; cursor: pointer; touch-action: manipulation;
   }
   #play.on { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+  /* 再生と録るを横に並べる */
+  .playrow { display: flex; gap: 12px; align-items: center; justify-content: center; }
+  /* 録るボタン：ふだんは枠だけ。録音中は赤くなって、時間を出す */
+  #rec {
+    font-family: var(--mincho); font-size: 15px; letter-spacing: 0.12em;
+    color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 999px;
+    padding: 10px 18px; min-height: 46px; min-width: 92px; cursor: pointer; touch-action: manipulation;
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  #rec.recording { background: #7a2e2a; border-color: #7a2e2a; color: var(--paper); }
+  /* 録音が終わったときに出る小さな窓（画面の下のほう） */
+  .recpanel {
+    position: fixed; z-index: 21; left: 50%; transform: translateX(-50%);
+    bottom: calc(24px + env(safe-area-inset-bottom));
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center;
+    background: rgba(239,230,216,0.96); border: 1px solid var(--line); border-radius: 18px;
+    padding: 12px 14px; font-size: 13px; color: var(--ink-soft); max-width: calc(100vw - 24px);
+    box-shadow: 0 6px 24px rgba(58,50,48,0.12);
+  }
+  .hidden { display: none !important; }
 
   /* ===== 操作の欄 =====
      左に名前、右に操作。押しまちがえないよう、どのボタンも高さ40px以上、段と段のあいだは8px以上あける */
@@ -131,7 +152,8 @@
     .chord { font-size: 30px; }
     .prog { font-size: 12px; line-height: 1.5; }
     .prog i { font-size: 10px; }
-    #play { padding: 10px 40px; min-height: 44px; }
+    #play { padding: 10px 32px; min-height: 44px; min-width: 150px; }
+    #rec { min-height: 44px; }
     .ctrl { font-size: 12px; gap: 8px 8px; }
     .seg button { padding: 9px 10px; }
   }
@@ -154,7 +176,10 @@
   <!-- 拍の点。JavaScript があとから16個並べる -->
   <div class="dots" id="dots"></div>
 
-  <button id="play">再生</button>
+  <div class="playrow">
+    <button id="play">再生</button>
+    <button id="rec" class="hidden">録る</button>
+  </div>
 
   <!-- 操作の欄。ボタンの中身は JavaScript が①②の表から並べる -->
   <div class="ctrl">
@@ -192,7 +217,16 @@
     </div>
   </div>
 </main>
+<!-- 検証用の小さな数字（いまは使っていない。使うときは、この行と、下の script の「すみの表示」の2行のコメントを外す）
 <div class="meter" id="meter" aria-hidden="true"></div>
+-->
+
+<!-- 録音が終わったときに出る小さな窓 -->
+<div class="recpanel hidden" id="recpanel">
+  <span id="recinfo">録音できました</span>
+  <button class="btn on" id="recsave">保存する</button>
+  <button class="btn" id="recdrop">捨てる</button>
+</div>
 
 <script>
 (() => {
@@ -369,6 +403,7 @@
   // =========================================================
   let ctx, master, reverb, drums, vibeIn, noiseBuf, bassIn, bassDuck, bassLevel;
   let soft, wet, air, upperLp;   // 時刻（⑦）で動かすつまみ
+  let outNode;                   // いちばん最後の音（録音はここから取る。⑧）
 
   // リバーブの「響きのかたち」：ザーッという雑音が seconds 秒かけて消える形
   function makeImpulse(seconds) {
@@ -394,6 +429,7 @@
     limiter.threshold.value = -3; limiter.knee.value = 0; limiter.ratio.value = 20;
     limiter.attack.value = 0.002; limiter.release.value = 0.15;
     master.connect(soft).connect(comp).connect(limiter).connect(ctx.destination);
+    outNode = limiter;
 
     reverb = ctx.createConvolver(); reverb.buffer = makeImpulse(2.6);
     wet = ctx.createGain(); wet.gain.value = 0.5;
@@ -947,6 +983,7 @@
     cur.prog = want.prog; cur.rhythm = want.rhythm; progStartBar = rhythmStartBar = 0;
     playing = true; step = 0;
     cancelCount();
+    clearTimeout(recStopTimer);            // 停止してすぐ再生しなおしたら、録音は続ける
     const t0 = ctx.currentTime + 0.1;
     nextTime = t0 + countIn(t0);          // 曲は、前カウントの1小節が終わってから始まる
     clearInterval(timer);               // 古いタイマーが残っていたら止める（2本重ならないように）
@@ -961,6 +998,7 @@
     glide(master.gain, 0, 0.4);         // ぷつっと切らず、0.4秒ほどで消える（響きが少し残る）
     playBtn.textContent = "再生"; playBtn.classList.remove("on");
     showStep(-1); refreshPicks(); showFirst();
+    if (recorder) recStopTimer = setTimeout(stopRec, 2000);   // 録音中なら、響きが消えるのを待ってから録音も終える
   }
 
   // =========================================================
@@ -1077,10 +1115,84 @@
   driftBtn.addEventListener("click", () => setDrift(!driftTimer && dusk < 1));
   applyDusk();
   // すみの表示：いま鳴っている音の数と、配線が残っている部品の数。時間がたっても増え続けなければ大丈夫
-  const meterEl = document.getElementById("meter");
-  setInterval(() => { meterEl.textContent = ctx ? "鳴っている音 " + liveSrcs + " ／ 部品 " + liveParts + " ／ とばし " + skipped : ""; }, 500);
+  // const meterEl = document.getElementById("meter");
+  // setInterval(() => { meterEl.textContent = ctx ? "鳴っている音 " + liveSrcs + " ／ 部品 " + liveParts + " ／ とばし " + skipped : ""; }, 500);
   // 裏に回った瞬間に、すぐ2秒先まで予約しておく（次のタイマーを待つと、もう間引かれているので）
   document.addEventListener("visibilitychange", () => { if (playing) tick(); });
+  // =========================================================
+  // ⑧ 録音
+  //    MediaRecorder（ブラウザの録音機）に、いちばん最後の音（limiter の出口）をつないで録る。
+  //    録れるのはこのアプリの音だけ（ギターは入らない）。前カウントも入るので、あとで合わせて弾くときの合図になる
+  //    iPhone・iPadでは m4a、ほかでは webm になることが多い
+  // =========================================================
+  const recBtn = document.getElementById("rec");
+  const recPanel = document.getElementById("recpanel");
+  const recInfo = document.getElementById("recinfo");
+  let recorder = null, recChunks = [], recStart = 0, recTimer = null, recStopTimer = null, recBlob = null, recExt = "m4a", recDest = null;
+  const REC_TYPES = [["audio/mp4", "m4a"], ["audio/webm;codecs=opus", "webm"], ["audio/webm", "webm"], ["audio/ogg;codecs=opus", "ogg"]];
+  if (typeof MediaRecorder !== "undefined") recBtn.classList.remove("hidden");   // 録音できるブラウザだけ、ボタンを出す
+  const fmt = sec => Math.floor(sec / 60) + ":" + String(Math.floor(sec % 60)).padStart(2, "0");
+
+  function startRec() {
+    if (!recDest) { recDest = ctx.createMediaStreamDestination(); outNode.connect(recDest); }
+    const found = REC_TYPES.find(([t]) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
+    const opts = { audioBitsPerSecond: 192000 };
+    if (found) { opts.mimeType = found[0]; recExt = found[1]; }
+    try { recorder = new MediaRecorder(recDest.stream, opts); }
+    catch (e) { recorder = new MediaRecorder(recDest.stream); recExt = "m4a"; }
+    recChunks = [];
+    recorder.ondataavailable = e => { if (e.data && e.data.size) recChunks.push(e.data); };
+    recorder.onstop = () => {
+      const type = recorder.mimeType || "audio/mp4";
+      recBlob = new Blob(recChunks, { type });
+      recExt = type.includes("webm") ? "webm" : type.includes("ogg") ? "ogg" : "m4a";
+      recorder = null;
+      recInfo.textContent = "録音できました（" + fmt((performance.now() - recStart) / 1000) + "）";
+      recPanel.classList.remove("hidden");
+    };
+    recorder.start(1000);
+    recStart = performance.now();
+    recBtn.classList.add("recording");
+    recBtn.textContent = "● 0:00";
+    recTimer = setInterval(() => { recBtn.textContent = "● " + fmt((performance.now() - recStart) / 1000); }, 500);
+  }
+  function stopRec() {
+    clearInterval(recTimer); clearTimeout(recStopTimer);
+    recBtn.classList.remove("recording"); recBtn.textContent = "録る";
+    if (recorder && recorder.state !== "inactive") recorder.stop();
+  }
+  // 録る：止まっていれば、録音を始めてから再生する（前カウントから録れる）。録音中にもう一度押すと、録音だけ終える
+  recBtn.addEventListener("click", () => {
+    if (recorder) { stopRec(); return; }
+    recPanel.classList.add("hidden"); recBlob = null;
+    if (!ctx) setupAudio();
+    ctx.resume();
+    startRec();
+    if (!playing) start();
+  });
+
+  function recName() {
+    const d = new Date(), z = n => String(n).padStart(2, "0");
+    return `yugure-beats-${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}.${recExt}`;
+  }
+  document.getElementById("recsave").addEventListener("click", async () => {
+    if (!recBlob) return;
+    const name = recName();
+    const file = new File([recBlob], name, { type: recBlob.type });
+    // iPhone・iPadでは共有シートを出す（「ファイルに保存」やAirDropを選べる）
+    if (navigator.canShare && navigator.canShare({ files: [file] }) && ("ontouchstart" in window)) {
+      try { await navigator.share({ files: [file], title: "yugure-beats" }); recPanel.classList.add("hidden"); return; }
+      catch (e) { if (e.name === "AbortError") return; }
+    }
+    // パソコンでは、そのままダウンロード
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(recBlob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    recPanel.classList.add("hidden");
+  });
+  document.getElementById("recdrop").addEventListener("click", () => { recBlob = null; recPanel.classList.add("hidden"); });
+
   // スペースキーでも再生／停止
   document.addEventListener("keydown", e => { if (e.code === "Space") { e.preventDefault(); playing ? stop() : start(); } });
 })();
