@@ -14,13 +14,14 @@
 
   1. style の中 ……… 見た目（CSS）
   2. body の HTML …… 画面の部品（和音の名前、拍の点、選ぶボタン、つまみ）
-  3. script の中 …… 音と動き。中は6つに分かれています
+  3. script の中 …… 音と動き。中は7つに分かれています
        ① 和音と進行 ………… 和音の表と、3つの進行（昼下がり・車窓・夕暮れ）
        ② リズムの打ち込み …… 3つのパターン、フィル、お客さんの打楽器、ゆらぎの決まり
        ③ 音の仕組み ………… Web Audio のつながり（リバーブ、コンプなど）
        ④ 太鼓・打楽器たち … キック、スネア、コンガ、ボンゴ、カバサ…の合成
        ⑤ 上物とベース ……… ビブラフォン・ベル・スチールドラム、ベース
        ⑥ 拍の進め方と操作 … 先読み予約、切りかえ、再生／停止
+       ⑦ 時刻 ……………………… 昼下がり → 夕暮れの移ろい（音と画面の色）
 
   音をいじるなら、まず①と②の表だけ触るのがおすすめです。
   検索（⌘F）で「①」「②」…と打つと、その場所へ飛べます。
@@ -43,92 +44,104 @@
     margin: 0; min-height: 100%;
     color: var(--ink); font-family: var(--font);
     -webkit-user-select: none; user-select: none;
-    /* 昼の光（上）から、夕方の色（下）へ */
-    background: linear-gradient(to bottom, #f3ede2 0%, var(--paper) 55%, #ead6c2 100%) fixed;
   }
+  /* 背景：昼の光（上）から、夕方の色（下）へ。色は「時刻」に合わせて JavaScript が書きかえる（⑦） */
+  body { background: linear-gradient(to bottom, var(--sky1, #f3ede2) 0%, var(--sky2, #efe6d8) 55%, var(--sky3, #ead6c2) 100%) fixed; }
+  /* 画面ぜんたい。スマホでもスクロールせずに一画面に収まるよう、すき間は小さめ */
   main {
-    min-height: 100vh; display: flex; flex-direction: column;
-    align-items: center; justify-content: center; gap: 26px;
-    padding: 28px 16px calc(28px + env(safe-area-inset-bottom)); text-align: center;
+    min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px;
+    padding: calc(14px + env(safe-area-inset-top)) 16px calc(14px + env(safe-area-inset-bottom)); text-align: center;
   }
-  h1 {
-    font-family: var(--mincho); font-weight: 600; font-size: 24px;
-    letter-spacing: 0.25em; margin: 0;
-  }
+  /* 見出し：題名と副題を2行に（霧のドローンとそろえる） */
+  header { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  h1 { font-family: var(--mincho); font-weight: 600; font-size: 22px; letter-spacing: 0.25em; margin: 0; }
   .sub {
     font-family: "Cormorant Garamond", "Times New Roman", var(--mincho);
-    font-style: italic; font-size: 15px; letter-spacing: 0.12em; margin: -18px 0 0;
-    color: var(--ink-soft);
+    font-style: italic; font-size: 14px; letter-spacing: 0.1em; margin: 0; color: var(--ink-soft);
   }
 
   /* いまの和音（ギタリストが見る場所） */
-  .chord {
-    font-family: var(--mincho); font-size: 40px; letter-spacing: 0.06em;
-    min-height: 1.3em;
-  }
-  .chord small { display: block; font-family: var(--font); font-size: 12px; letter-spacing: 0.1em; color: var(--ink-soft); margin-top: 4px; }
+  .chord { font-family: var(--mincho); font-size: 38px; letter-spacing: 0.06em; line-height: 1.15; min-height: 1.15em; }
+  .chord small { display: block; font-family: var(--font); font-size: 12px; letter-spacing: 0.1em; color: var(--ink-soft); margin-top: 2px; }
   /* 進行の一覧。いま鳴っている和音だけ濃くなる */
-  .prog { font-size: 13px; color: var(--ink-soft); letter-spacing: 0.04em; margin: -12px 0 0; line-height: 1.9; max-width: 34em; }
+  .prog { font-size: 13px; color: var(--ink-soft); letter-spacing: 0.04em; margin: -6px 0 0; line-height: 1.6; max-width: 34em; }
   .prog b { font-weight: normal; transition: color .3s; }
   .prog b.now { color: var(--ink); }
   .prog i { font-style: normal; font-size: 11px; opacity: .7; }
-  .upper { font-size: 12px; color: var(--ink-soft); letter-spacing: 0.1em; margin: -18px 0 0; }  /* キーと上物 */
+  .upper { font-size: 12px; color: var(--ink-soft); letter-spacing: 0.08em; margin: -8px 0 0; }  /* キーと上物 */
 
   /* 拍の点：16個＝1小節。いま鳴っているところが夕日色になる */
-  .dots { display: grid; grid-template-columns: repeat(16, 1fr); gap: 6px; width: min(360px, 88vw); }
-  .dots span { height: 8px; border-radius: 4px; background: var(--line); transition: background .08s; }
+  .dots { display: grid; grid-template-columns: repeat(16, 1fr); gap: 6px; width: min(340px, 88vw); }
+  .dots span { height: 7px; border-radius: 4px; background: var(--line); transition: background .08s; }
   .dots span:nth-child(4n+1) { background: rgba(58, 50, 48, 0.32); }
   .dots span.now { background: var(--dusk); }
-
-  /* 選ぶ欄（進行・リズム・ベース）。霧のドローンと同じ、丸いつながったボタン */
-  .picks { display: flex; flex-direction: column; gap: 12px; align-items: center; }
-  .pick { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink-soft); letter-spacing: 0.06em; }
-  .pick .lbl { width: 3.6em; text-align: right; }
-  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
-  .seg button {
-    font: inherit; color: var(--ink-soft); background: transparent;
-    border: 0; padding: 9px 14px; min-height: 40px; cursor: pointer; touch-action: manipulation;
-  }
-  .seg button.on { color: var(--paper); background: var(--ink); }
-  /* 再生中に選んだものは、次の小節の頭まで「待ち」（細い枠だけ） */
-  .seg button.wait { color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); border-radius: 999px; }
-  /* キーの選択欄（霧のドローンと同じ形） */
-  .pick select {
-    font: inherit; color: var(--ink); background: transparent; min-height: 40px; min-width: 5.5em;
-    border: 1px solid var(--line); border-radius: 999px; padding: 6px 16px; text-align: center;
-    -webkit-appearance: none; appearance: none; cursor: pointer;
-  }
-  .pick select.wait { box-shadow: inset 0 0 0 1px var(--ink); }
-  @media (max-width: 480px) {
-    .pick { flex-direction: column; gap: 6px; }
-    .pick .lbl { width: auto; text-align: center; }
-    .seg button { padding: 9px 11px; font-size: 12px; }
-  }
 
   /* 再生／停止ボタン */
   #play {
     font-family: var(--mincho); font-size: 17px; letter-spacing: 0.3em;
     color: var(--paper); background: var(--ink); border: 0; border-radius: 999px;
-    padding: 15px 44px; min-width: 180px; cursor: pointer; touch-action: manipulation;
+    padding: 12px 44px; min-height: 46px; min-width: 170px; cursor: pointer; touch-action: manipulation;
   }
   #play.on { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 
-  /* テンポとゆらぎのつまみ */
-  .knob { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--ink-soft); letter-spacing: 0.08em; }
-  .knob input { width: min(220px, 50vw); accent-color: #3a3230; }
-  .knob output { min-width: 3.6em; text-align: left; font-variant-numeric: tabular-nums; color: var(--ink); }
+  /* ===== 操作の欄 =====
+     左に名前、右に操作。押しまちがえないよう、どのボタンも高さ40px以上、段と段のあいだは8px以上あける */
+  .ctrl {
+    display: grid; grid-template-columns: auto 1fr; gap: 9px 10px; align-items: center;
+    width: min(400px, 100%); font-size: 13px; color: var(--ink-soft); letter-spacing: 0.06em;
+  }
+  .ctrl .lbl { text-align: right; white-space: nowrap; }
+  .ctrl .val { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .ctrl .lbl2 { margin-left: auto; white-space: nowrap; }      /* 同じ段の2つめの名前（ベース） */
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+  .seg button {
+    font: inherit; color: var(--ink-soft); background: transparent; letter-spacing: 0.02em;
+    border: 0; padding: 9px 13px; min-height: 40px; cursor: pointer; touch-action: manipulation; white-space: nowrap;
+  }
+  .seg button.on { color: var(--paper); background: var(--ink); }
+  /* 再生中に選んだものは、次の小節の頭まで「待ち」（細い枠だけ） */
+  .seg button.wait { color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); border-radius: 999px; }
+  /* キーの選択欄と「移ろう」ボタン（霧のドローンと同じ、丸い形） */
+  .ctrl select, .btn {
+    font: inherit; color: var(--ink); background: transparent; min-height: 40px;
+    border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px;
+    -webkit-appearance: none; appearance: none; cursor: pointer; touch-action: manipulation; white-space: nowrap;
+  }
+  .ctrl select { min-width: 4.6em; text-align: center; }
+  .ctrl select.wait { box-shadow: inset 0 0 0 1px var(--ink); }
+  .btn.on { color: var(--paper); background: var(--ink); border-color: var(--ink); }
+  /* つまみ：指で触りやすいよう、触れる範囲を高めに */
+  .ctrl input[type=range] { flex: 1; min-width: 90px; height: 40px; margin: 0; accent-color: #3a3230; }
+  .ctrl output { min-width: 4.2em; text-align: left; font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
+
+  /* スマホ：文字とすき間を、もう少し小さく */
+  @media (max-width: 480px) {
+    main { gap: 8px; }
+    .ctrl input[type=range] { height: 34px; }
+    h1 { font-size: 20px; }
+    .sub { font-size: 13px; }
+    .chord { font-size: 30px; }
+    .prog { font-size: 12px; line-height: 1.5; }
+    .prog i { font-size: 10px; }
+    #play { padding: 10px 40px; min-height: 44px; }
+    .ctrl { font-size: 12px; gap: 8px 8px; }
+    .seg button { padding: 9px 10px; }
+  }
 </style>
 </head>
 <body>
 <main>
-  <h1>yugure-beats</h1>
-  <p class="sub">omnibus de l'après-midi</p>
+  <header>
+    <h1>yugure-beats</h1>
+    <p class="sub">omnibus de l'après-midi</p>
+  </header>
 
   <!-- いまの和音。再生すると、和音が変わるたびに書きかわる -->
   <div class="chord" id="chord">&nbsp;<small>&nbsp;</small></div>
   <!-- 進行の一覧（かっこの数字は小節数）。JavaScript が書き入れる -->
   <p class="prog" id="prog"></p>
-  <!-- いまの上物（リズムを選ぶと、ついてくる） -->
+  <!-- いまのキーと上物（上物はリズムを選ぶと、ついてくる） -->
   <p class="upper" id="upper"></p>
 
   <!-- 拍の点。JavaScript があとから16個並べる -->
@@ -136,23 +149,41 @@
 
   <button id="play">再生</button>
 
-  <!-- 選ぶ欄。ボタンの中身は JavaScript が①②の表から並べる -->
-  <div class="picks">
-    <div class="pick"><span class="lbl">キー</span><select id="pickKey" aria-label="キー"></select></div>
-    <div class="pick"><span class="lbl">進行</span><div class="seg" id="pickProg"></div></div>
-    <div class="pick"><span class="lbl">リズム</span><div class="seg" id="pickRhythm"></div></div>
-    <div class="pick"><span class="lbl">ベース</span><div class="seg" id="pickBass"></div></div>
-  </div>
+  <!-- 操作の欄。ボタンの中身は JavaScript が①②の表から並べる -->
+  <div class="ctrl">
+    <span class="lbl">キー</span>
+    <div class="val">
+      <select id="pickKey" aria-label="キー"></select>
+      <span class="lbl2">ベース</span><div class="seg" id="pickBass"></div>
+    </div>
 
-  <label class="knob">テンポ
-    <input type="range" id="tempo" min="80" max="104" value="90">
-    <output id="tempoout">90 BPM</output>
-  </label>
-  <!-- ゆらぎ：0 で打ち込み表どおり。上げるほど、抜けたり、足されたり、合いの手やお客さんの打楽器が入る -->
-  <label class="knob">ゆらぎ
-    <input type="range" id="yuragi" min="0" max="100" value="30">
-    <output id="yuragiout">30</output>
-  </label>
+    <span class="lbl">進行</span>
+    <div class="val"><div class="seg" id="pickProg"></div></div>
+
+    <span class="lbl">リズム</span>
+    <div class="val"><div class="seg" id="pickRhythm"></div></div>
+
+    <label class="lbl" for="tempo">テンポ</label>
+    <div class="val">
+      <input type="range" id="tempo" min="80" max="104" value="90">
+      <output id="tempoout">90 BPM</output>
+    </div>
+
+    <!-- ゆらぎ：0 で打ち込み表どおり。上げるほど、抜けたり、足されたり、合いの手やお客さんの打楽器が入る -->
+    <label class="lbl" for="yuragi">ゆらぎ</label>
+    <div class="val">
+      <input type="range" id="yuragi" min="0" max="100" value="30">
+      <output id="yuragiout">30</output>
+    </div>
+
+    <!-- 時刻：左が昼下がり、右が夕暮れ。「移ろう」を押すと、30分ほどかけて夕暮れへ動いていく（⑦） -->
+    <label class="lbl" for="dusk">時刻</label>
+    <div class="val">
+      <input type="range" id="dusk" min="0" max="1000" value="0">
+      <output id="duskout">昼下がり</output>
+      <button class="btn" id="drift">移ろう</button>
+    </div>
+  </div>
 </main>
 
 <script>
@@ -329,6 +360,7 @@
   //    ベース → こもらせる → duck（キックの瞬間だけ下がる）→ bassLevel ─→ master
   // =========================================================
   let ctx, master, reverb, drums, vibeIn, noiseBuf, bassIn, bassDuck, bassLevel;
+  let soft, wet, air, upperLp;   // 時刻（⑦）で動かすつまみ
 
   // リバーブの「響きのかたち」：ザーッという雑音が seconds 秒かけて消える形
   function makeImpulse(seconds) {
@@ -346,7 +378,7 @@
     try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {}  // iPhoneのマナーモードでも鳴るように
 
     master = ctx.createGain(); master.gain.value = 0;
-    const soft = ctx.createBiquadFilter();          // 高い音を少し丸める（古いレコードのような、やわらかさ）
+    soft = ctx.createBiquadFilter();          // 高い音を少し丸める（古いレコードのような、やわらかさ）
     soft.type = "lowpass"; soft.frequency.value = 10000; soft.Q.value = 0.5;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -16; comp.ratio.value = 3; comp.attack.value = 0.01; comp.release.value = 0.25;
@@ -356,11 +388,14 @@
     master.connect(soft).connect(comp).connect(limiter).connect(ctx.destination);
 
     reverb = ctx.createConvolver(); reverb.buffer = makeImpulse(2.6);
-    const wet = ctx.createGain(); wet.gain.value = 0.5;
+    wet = ctx.createGain(); wet.gain.value = 0.5;
     reverb.connect(wet).connect(master);
 
     drums = ctx.createGain(); drums.gain.value = 0.9;
     drums.connect(master);
+    // 「シャカシャカ」系（ハイハット・シェイカー・カバサ）だけをまとめる道。夕暮れで少し控えめにする
+    air = ctx.createGain(); air.gain.value = 1;
+    air.connect(drums);
 
     // 雑音の素（スネア・ハイハット・カバサなどで使い回す）
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
@@ -438,7 +473,7 @@
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(0.16 * vel, t + 0.002);
     g.gain.exponentialRampToValueAtTime(0.0001, t + (open ? 0.32 : 0.035));
-    n.connect(hp).connect(pk).connect(g).connect(drums);
+    n.connect(hp).connect(pk).connect(g).connect(air);
   }
 
   // シェイカー：雑音を、ふわっと立ち上げて、さっと消す（ハイハットより立ち上がりが遅い）
@@ -448,7 +483,7 @@
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(0.12 * vel, t + 0.018);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
-    n.connect(bp).connect(g).connect(drums);
+    n.connect(bp).connect(g).connect(air);
   }
 
   // カバサ：シェイカーより高く、ザラッとこする感じ。立ち上がりをさらに遅くする
@@ -459,7 +494,7 @@
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(0.13 * vel, t + 0.025);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
-    n.connect(hp).connect(bp).connect(g).connect(drums);
+    n.connect(hp).connect(bp).connect(g).connect(air);
   }
 
   // 皮の太鼓（コンガとボンゴの共通の作り）：
@@ -567,7 +602,7 @@
   let bellIn, steelIn;
   function setupUpper() {
     const hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 320; hp.Q.value = 0.6;
-    const lp = ctx.createBiquadFilter(); lp.type = "lowpass";  lp.frequency.value = 4200;
+    const lp = upperLp = ctx.createBiquadFilter(); lp.type = "lowpass";  lp.frequency.value = 4200;
     hp.connect(lp);
     const send = ctx.createGain(); send.gain.value = 0.55;
     lp.connect(master); lp.connect(send).connect(reverb);
@@ -781,6 +816,19 @@
       steelAt(rStep, tt + jit(), chord);
     }
 
+    // 時刻（⑦）で重なるもの
+    // 昼のきらめき：ベルかスチールドラムの高い音（和音の音の1オクターブ上）が、ときどき1音だけ
+    if (sIn % 4 === 2 && Math.random() < 0.12 * Math.pow(1 - dusk, 1.5)) {
+      const m = chord.notes[1 + Math.floor(Math.random() * 3)] + 12;
+      (Math.random() < 0.5 ? bellNote : steelNote)(tt + jit(), m, 0.22 + Math.random() * 0.1);
+    }
+    // 夕方のビブラフォン：ビブラフォン以外のリズムでも、和音がうっすら後ろで鳴る（夕暮れに近いほど大きく）
+    if (rh.upper !== "vibe" && dusk > 0.3) {
+      const amt = (dusk - 0.3) / 0.7;
+      if (chordBar === 0 && sIn === 0) vibeChord(t + 0.03, chord.notes, 0.5 * amt);
+      if (chordBar === 1 && sIn === 10) vibeChord(tt, chord.notes.slice(1), 0.25 * amt);
+    }
+
     // 画面：その時刻になったら、点と和音の名前を更新する
     const shownKey = cur.key, shownProg = cur.prog;
     setTimeout(() => {
@@ -810,12 +858,53 @@
     timer = setInterval(tick, 25); tick();
     playBtn.textContent = "停止"; playBtn.classList.add("on");
     refreshPicks();
+    applyDusk(0.01);
   }
   function stop() {
     playing = false; clearInterval(timer); timer = null;
     glide(master.gain, 0, 0.4);         // ぷつっと切らず、0.4秒ほどで消える（響きが少し残る）
     playBtn.textContent = "再生"; playBtn.classList.remove("on");
     showStep(-1); refreshPicks(); showFirst();
+  }
+
+  // =========================================================
+  // ⑦ 時刻（昼下がり → 夕暮れ）
+  //    dusk は 0（昼下がり）〜 1（夕暮れ）。音と画面の色を、ゆっくりなめらかに変える
+  //    「移ろう」を押すと、再生中だけ、30分ほどかけて夕暮れまで進み、そこで止まる
+  // =========================================================
+  let dusk = 0, driftTimer = null;
+  const DRIFT_MINUTES = 30;
+  const lerp = (a, b, x) => a + (b - a) * x;
+  // 色を混ぜる（"#rrggbb" どうし）
+  function mix(c1, c2, x) {
+    const a = parseInt(c1.slice(1), 16), b = parseInt(c2.slice(1), 16);
+    const ch = sh => Math.round(lerp((a >> sh) & 255, (b >> sh) & 255, x));
+    return "rgb(" + ch(16) + "," + ch(8) + "," + ch(0) + ")";
+  }
+  function applyDusk(tau = 2) {
+    // 画面の色：昼の和紙色から、夕日の色へ
+    const st = document.body.style;
+    st.setProperty("--sky1", mix("#f3ede2", "#efdcc8", dusk));
+    st.setProperty("--sky2", mix("#efe6d8", "#e8c9ad", dusk));
+    st.setProperty("--sky3", mix("#ead6c2", "#d9a888", dusk));
+    duskOut.textContent = dusk < 0.34 ? "昼下がり" : dusk < 0.67 ? "夕方" : "夕暮れ";
+    if (!ctx) return;
+    // 音：夕暮れほど、高い音が丸く、響きが多く、シャカシャカが控えめに
+    glide(soft.frequency, 10000 * Math.pow(0.55, dusk), tau);   // 10000Hz → 5500Hz
+    glide(upperLp.frequency, lerp(4200, 3000, dusk), tau);
+    glide(wet.gain, lerp(0.5, 0.68, dusk), tau);
+    glide(air.gain, lerp(1, 0.7, dusk), tau);
+  }
+  function setDrift(on) {
+    clearInterval(driftTimer); driftTimer = null;
+    driftBtn.classList.toggle("on", on);
+    if (!on) return;
+    driftTimer = setInterval(() => {
+      if (!playing) return;                                 // 止めているあいだは進まない
+      dusk = Math.min(1, dusk + 1 / (DRIFT_MINUTES * 60));
+      duskIn.value = Math.round(dusk * 1000); applyDusk();
+      if (dusk >= 1) setDrift(false);                       // 夕暮れに着いたら止まる
+    }, 1000);
   }
 
   // ---- 画面の部品 ----
@@ -886,6 +975,11 @@
   tempoIn.addEventListener("input", () => { tempo = +tempoIn.value; tempoOut.textContent = tempo + " BPM"; });
   const yurIn = document.getElementById("yuragi"), yurOut = document.getElementById("yuragiout");
   yurIn.addEventListener("input", () => { yuragi = yurIn.value / 100; yurOut.textContent = yurIn.value; });
+  const duskIn = document.getElementById("dusk"), duskOut = document.getElementById("duskout"), driftBtn = document.getElementById("drift");
+  // 手でつまみを動かしたら、自動の移ろいは止める
+  duskIn.addEventListener("input", () => { setDrift(false); dusk = duskIn.value / 1000; applyDusk(0.3); });
+  driftBtn.addEventListener("click", () => setDrift(!driftTimer && dusk < 1));
+  applyDusk();
   // スペースキーでも再生／停止
   document.addEventListener("keydown", e => { if (e.code === "Space") { e.preventDefault(); playing ? stop() : start(); } });
 })();
